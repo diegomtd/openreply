@@ -7,6 +7,7 @@ const { mockPrisma, meta } = vi.hoisted(() => ({
   mockPrisma: { instagramAccount: { findMany: vi.fn(), findFirst: vi.fn() } },
   meta: {
     createReelContainer: vi.fn(),
+    createCarouselContainer: vi.fn(),
     getContainerStatus: vi.fn(),
     publishContainer: vi.fn(),
     getMediaPermalink: vi.fn(),
@@ -72,6 +73,29 @@ describe("POST accounts/:c/publish", () => {
     const muitas = Array.from({ length: 31 }, (_, i) => `#t${i}`).join(" ");
     expect((await req("POST", "accounts/i_mdiego/publish", { videoUrl: "https://x.com/a.mp4", caption: muitas })).status).toBe(400);
     expect(meta.createReelContainer).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST accounts/:c/publish carrossel", () => {
+  const imgs = ["https://firma.oceanoazul.tech/carrossel/a/01.jpg", "https://firma.oceanoazul.tech/carrossel/a/02.jpg"];
+  it("cria o contêiner CAROUSEL com as imagens na ordem", async () => {
+    vi.stubEnv("OPENREPLY_AGENT_CAN_PUBLISH", "1");
+    meta.createCarouselContainer.mockResolvedValue({ id: "17900000009", children: ["1", "2"] });
+    const r = await req("POST", "accounts/i_mdiego/publish", { imageUrls: imgs, caption: "oi" });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ containerId: "17900000009", tipo: "CAROUSEL" });
+    expect(meta.createCarouselContainer).toHaveBeenCalledWith("token", "1789", { imageUrls: imgs, caption: "oi" });
+    expect(meta.createReelContainer).not.toHaveBeenCalled();
+  });
+  it("recusa uma imagem só, mais de 10 e link sem https", async () => {
+    vi.stubEnv("OPENREPLY_AGENT_CAN_PUBLISH", "1");
+    expect((await req("POST", "accounts/i_mdiego/publish", { imageUrls: [imgs[0]] })).status).toBe(400);
+    expect((await req("POST", "accounts/i_mdiego/publish", { imageUrls: Array(11).fill(imgs[0]) })).status).toBe(400);
+    expect((await req("POST", "accounts/i_mdiego/publish", { imageUrls: ["http://x.com/a.jpg", imgs[1]] })).status).toBe(400);
+    expect(meta.createCarouselContainer).not.toHaveBeenCalled();
+  });
+  it("fica desligado sem a trava", async () => {
+    expect((await req("POST", "accounts/i_mdiego/publish", { imageUrls: imgs })).status).toBe(403);
   });
 });
 
