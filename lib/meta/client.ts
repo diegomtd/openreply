@@ -947,6 +947,29 @@ export async function createReelContainer(
   return { id: c.id };
 }
 
+// 03/12: carrossel. A Meta pede um contêiner por imagem (is_carousel_item) e depois o contêiner
+// CAROUSEL com os filhos na ordem. Imagem precisa ser JPEG em link público; a Meta baixa cada uma.
+export async function createCarouselContainer(
+  accessToken: string,
+  instagramAccountId: string,
+  input: { imageUrls: string[]; caption: string }
+): Promise<{ id: string; children: string[] }> {
+  const criar = async (params: Record<string, string>) => {
+    const url = new URL(`${instagramGraphBase()}/${instagramAccountId}/media`);
+    for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
+    const response = await fetch(url.toString(), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+      body: JSON.stringify(params),
+    });
+    return handleResponse<{ id: string }>(response);
+  };
+  const children: string[] = [];
+  for (const imageUrl of input.imageUrls) children.push((await criar({ image_url: imageUrl, is_carousel_item: "true" })).id);
+  const c = await criar({ media_type: "CAROUSEL", children: children.join(","), caption: input.caption });
+  return { id: c.id, children };
+}
+
 const MAX_VIDEO_BYTES = 300 * 1024 * 1024;
 
 export async function fetchWholeVideo(url: string): Promise<Buffer> {

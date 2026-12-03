@@ -23,6 +23,7 @@ import {
   getMediaPermalink,
   getPublishingLimit,
   publishContainer,
+  createCarouselContainer,
   TokenExpiredError,
   type InstagramMedia,
 } from "@/lib/meta/client";
@@ -497,6 +498,11 @@ const publishBody = z.object({
   // 26/11: Reel de teste (trial reel da Meta): sai só pra quem não segue até graduar.
   trial: z.enum(["MANUAL", "SS_PERFORMANCE"]).nullable().optional(),
 });
+// 03/12: carrossel (2 a 10 imagens JPEG em link https público). Mesmo fluxo de 3 passos do Reel.
+const carouselBody = z.object({
+  imageUrls: z.array(z.string().url().max(2000).refine((u) => u.startsWith("https://"), "imageUrls precisam ser https públicos")).min(2).max(10),
+  caption: z.string().max(2200).default(""),
+});
 const CONTAINER_ID = /^[0-9]{5,30}$/;
 
 export function canPublish(env: NodeJS.ProcessEnv = process.env) {
@@ -513,6 +519,14 @@ export function captionProblem(caption: string) {
 
 async function publishStart(account: InstagramAccount, token: string, body: unknown) {
   if (!canPublish()) return fail(403, "Agente não publica aqui (OPENREPLY_AGENT_CAN_PUBLISH desligado).");
+  if (body && typeof body === "object" && "imageUrls" in body) {
+    const car = carouselBody.safeParse(body);
+    if (!car.success) return fail(400, car.error.issues[0]?.message ?? "Corpo inválido.");
+    const problemCar = captionProblem(car.data.caption);
+    if (problemCar) return fail(400, problemCar);
+    const cc = await createCarouselContainer(token, account.instagramId, car.data);
+    return ok({ account: account.username, containerId: cc.id, status: "IN_PROGRESS", tipo: "CAROUSEL" });
+  }
   const parsed = publishBody.safeParse(body);
   if (!parsed.success) return fail(400, parsed.error.issues[0]?.message ?? "Corpo inválido.");
   const problem = captionProblem(parsed.data.caption);
