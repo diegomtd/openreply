@@ -162,6 +162,7 @@ export async function POST(request: NextRequest) {
           messageText: event.messageText,
           senderId: event.senderId,
           trigger: event.trigger,
+          ...(event.sentAtMs !== undefined ? { sentAtMs: event.sentAtMs } : {}),
           ...(event.storyId ? { storyId: event.storyId } : {}),
         },
         {

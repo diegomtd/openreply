@@ -450,6 +450,11 @@ model Contact {
   /// Gravada uma vez e nunca sobrescrita: "de onde esse contato veio" é uma
   /// resposta sobre a origem, não sobre o último toque.
   sourceAutomationId String?
+  sourceMediaId      String?
+  lastInboundMessageAt DateTime?
+  crmStage            CrmStage?
+  crmPaused           Boolean @default(false)
+  crmAssigneeId       String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -462,6 +467,7 @@ model Contact {
   sourceAutomation    Automation?              @relation("ContactSource", fields: [sourceAutomationId], references: [id], onDelete: SetNull)
   broadcastRecipients BroadcastRecipient[]
   linkClicks          LinkClick[]
+  crmFollowUps        CrmFollowUp[]
 
   @@unique([instagramAccountId, igsid])
   @@index([workspaceId])
@@ -471,12 +477,53 @@ model Contact {
   /// janela, não silenciado".
   @@index([workspaceId, optedOut, lastInboundAt])
   @@index([sourceAutomationId])
+  @@index([workspaceId, crmStage, updatedAt])
 }
 
 /// One row per (person, automation, scope) that has actually been delivered.
 /// `scopeKey` is the media id for a comment trigger and the literal "dm" for the
 /// DM trigger, which is what lets ONCE_PER_POST behave like ManyChat (one send
 /// per person per post) while ONCE_PER_CONTACT ignores the scope entirely.
+enum CrmStage {
+  NEW
+  CONVERSATION
+  QUALIFIED
+  PROPOSAL
+  WON
+  LOST
+}
+
+enum CrmFollowUpStatus {
+  SCHEDULED
+  SENDING
+  SENT
+  TASK
+  DONE
+  CANCELLED
+  REVIEW
+}
+
+/// One unresolved follow-up per contact is enforced by a partial index.
+model CrmFollowUp {
+  id             String            @id @default(cuid())
+  contactId      String
+  contact        Contact           @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  dueAt          DateTime
+  automatic      Boolean
+  message        String?
+  inboundAt      DateTime?
+  stage          CrmStage?
+  status         CrmFollowUpStatus @default(SCHEDULED)
+  reason         String?
+  metaMessageId  String?
+  sentAt         DateTime?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  @@index([status, dueAt])
+  @@index([contactId, createdAt])
+}
+
 model ContactAutomationState {
   id           String @id @default(cuid())
   contactId    String

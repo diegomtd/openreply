@@ -38,11 +38,19 @@ function formatTime(iso: string | null): string {
 
 export default function InboxPage() {
   const [accounts, setAccounts] = useState<AccountOption[]>([]);
+  const [crmTarget] = useState(() => {
+    if (typeof window === "undefined") return null;
+    const query = new URLSearchParams(window.location.search);
+    const account = query.get("conta");
+    const contact = query.get("pessoa");
+    return account && contact ? { account, contact } : null;
+  });
+  const openedCrmTarget = useRef(false);
   // Seed from the last-used account so a revisit can paint the cached
   // conversation list immediately, before the account list even loads.
   const [selectedAccountId, setSelectedAccountId] = useState(() => {
     if (typeof window === "undefined") return "";
-    return window.sessionStorage.getItem("inbox:selectedAccount") ?? "";
+    return new URLSearchParams(window.location.search).get("conta") ?? window.sessionStorage.getItem("inbox:selectedAccount") ?? "";
   });
 
   const [conversations, setConversations] = useState<ConversationListItem[]>([]);
@@ -100,8 +108,16 @@ export default function InboxPage() {
         );
         const data = await res.json();
         if (data.success) {
-          setConversations(data.data.conversations);
-          writeCache(convCacheKey(selectedAccountId), data.data.conversations);
+          const next: ConversationListItem[] = data.data.conversations;
+          setConversations(next);
+          if (!openedCrmTarget.current && crmTarget?.account === selectedAccountId) {
+            const match = next.find((conversation) => conversation.contact.id === crmTarget.contact);
+            if (match) {
+              openedCrmTarget.current = true;
+              setActiveId((open) => open ?? match.id);
+            }
+          }
+          writeCache(convCacheKey(selectedAccountId), next);
           setConvError(null);
         } else if (!silent) {
           setConvError(data.error ?? "Não foi possível carregar as conversas");
@@ -112,7 +128,7 @@ export default function InboxPage() {
         if (!silent) setConvLoading(false);
       }
     },
-    [selectedAccountId]
+    [selectedAccountId, crmTarget]
   );
 
   // Load + poll conversations for the selected account. A cached list is shown

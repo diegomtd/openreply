@@ -392,8 +392,9 @@ export async function recordAutomationSend(params: {
   automationId: string;
   scopeKey: string;
   commenterName?: string | null;
+  sourceMediaId?: string;
 }): Promise<void> {
-  const { contactId, automationId, scopeKey, commenterName } = params;
+  const { contactId, automationId, scopeKey, commenterName, sourceMediaId } = params;
   const now = new Date();
 
   await prisma.$transaction([
@@ -430,6 +431,10 @@ export async function recordAutomationSend(params: {
       where: { id: contactId, sourceAutomationId: null },
       data: { sourceAutomationId: automationId },
     }),
+    ...(sourceMediaId ? [prisma.contact.updateMany({
+      where: { id: contactId, sourceMediaId: null, sourceAutomationId: automationId },
+      data: { sourceMediaId },
+    })] : []),
   ]);
 }
 

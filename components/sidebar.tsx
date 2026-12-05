@@ -39,6 +39,12 @@ const navGroups: { heading: string | null; items: NavItem[] }[] = [
         hint: "Conversas do Instagram",
       },
       {
+        label: "CRM do Direct",
+        href: "/crm",
+        icon: "M3.75 5.25h16.5v13.5H3.75zM9 5.25v13.5m6-13.5v13.5",
+        hint: "Etapas, responsáveis e retornos",
+      },
+      {
         label: "Contatos",
         href: "/contacts",
         icon: "M15.75 6.75a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.5 20.25a7.5 7.5 0 0 1 15 0",
