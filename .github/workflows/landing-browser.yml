@@ -1,0 +1,55 @@
+name: Landing browser
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'app/page.tsx'
+      - 'app/landing-demo.tsx'
+      - 'app/landing.module.css'
+      - 'scripts/test-landing-browser.mjs'
+      - '.github/workflows/landing-browser.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/instrareply
+      REDIS_URL: redis://localhost:6379
+      NEXTAUTH_URL: http://127.0.0.1:3000
+      NEXTAUTH_SECRET: test-secret-for-ci-build
+      CRON_SECRET: test-secret-for-ci-cron
+      ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      RESEND_API_KEY: re_test
+      EMAIL_FROM: "Anzol <login@example.com>"
+      INSTAGRAM_APP_ID: test
+      INSTAGRAM_APP_SECRET: test
+      FACEBOOK_APP_SECRET: test
+      WEBHOOK_VERIFY_TOKEN: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Install Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/anzol-browser" --no-save playwright@1.58.2
+          "$RUNNER_TEMP/anzol-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Exercise the public demo
+        run: |
+          npm run start -- --hostname 127.0.0.1 --port 3000 > "$RUNNER_TEMP/anzol-server.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 25); do
+            if curl --silent --fail --output /dev/null http://127.0.0.1:3000/; then break; fi
+            sleep 1
+          done
+          export ANZOL_BROWSER_MODULE="$RUNNER_TEMP/anzol-browser/node_modules/playwright/index.mjs"
+          node scripts/test-landing-browser.mjs || { cat "$RUNNER_TEMP/anzol-server.log"; exit 1; }
