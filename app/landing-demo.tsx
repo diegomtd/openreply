@@ -35,7 +35,7 @@ const recipes = {
 } as const;
 
 type RecipeKey = keyof typeof recipes;
-type Stage = 0 | 1 | 2;
+type Stage = 0 | 1 | 2 | 3;
 type Result = "waiting" | "unmatched" | "sent" | "replied";
 
 const steps: { id: string; stage: Stage; title: string; description: string }[] = [
@@ -55,7 +55,13 @@ const steps: { id: string; stage: Stage; title: string; description: string }[] 
     id: "crm",
     stage: 2,
     title: "Acompanhe o interessado.",
-    description: "Na prévia do CRM, a resposta vira um cartão com a origem da conversa e a próxima ação do vendedor.",
+    description: "A resposta vira um cartão com a origem da conversa, a etapa e a próxima ação.",
+  },
+  {
+    id: "retorno",
+    stage: 3,
+    title: "Decida a hora do retorno.",
+    description: "Com a janela aberta, agende uma mensagem. Com a janela fechada, a equipe recebe uma tarefa.",
   },
 ];
 
@@ -72,6 +78,7 @@ export function LandingDemo() {
   const recipe = recipes[recipeKey];
   const [comment, setComment] = useState<string>(recipe.comment);
   const [result, setResult] = useState<Result>("waiting");
+  const [windowOpen, setWindowOpen] = useState(true);
   const [stage, setStage] = useState<Stage>(0);
   const story = useRef<HTMLDivElement>(null);
 
@@ -82,7 +89,7 @@ export function LandingDemo() {
       (entries) => {
         const current = entries.find((entry) => entry.isIntersecting);
         const index = current && sections.indexOf(current.target as HTMLElement);
-        if (index === 0 || index === 1 || index === 2) setStage(index);
+        if (index === 0 || index === 1 || index === 2 || index === 3) setStage(index);
       },
       { rootMargin: "-28% 0px -42% 0px" },
     );
@@ -94,6 +101,7 @@ export function LandingDemo() {
     setRecipeKey(key);
     setComment(recipes[key].comment);
     setResult("waiting");
+    setWindowOpen(true);
   }
 
   function simulate(event: FormEvent<HTMLFormElement>) {
@@ -123,7 +131,7 @@ export function LandingDemo() {
         <div className={styles.story} ref={story}>
           {steps.map(({ id, stage: step, title, description }) => (
             <section className={styles.storyStep} id={id} data-stage={step} key={id}>
-              <p>{["PUBLICAÇÃO", "DIRECT", "PRÉVIA DO CRM"][step]}</p>
+              <p>{["PUBLICAÇÃO", "DIRECT", "CRM", "FOLLOW-UP"][step]}</p>
               <h3>{title}</h3>
               <p>{description}</p>
             </section>
@@ -136,7 +144,7 @@ export function LandingDemo() {
             <span>Dados fictícios</span>
           </div>
           <div className={styles.consoleProgress} aria-hidden="true">
-            {["Comentário", "Direct", "Lead"].map((label, index) => (
+            {["Comentário", "Direct", "Lead", "Retorno"].map((label, index) => (
               <span data-current={stage === index} key={label}>{label}</span>
             ))}
           </div>
@@ -159,7 +167,7 @@ export function LandingDemo() {
 
             <section className={styles.direct} aria-label="Conversa demonstrativa">
               <p className={styles.directTitle}><span aria-hidden="true">↗</span> Direct de Marina</p>
-              <div className={styles.messages}>
+              <div className={styles.messages} aria-live="polite">
                 {sent ? (
                   <>
                     <p className={styles.outgoing}>{recipe.opening}</p>
@@ -184,13 +192,25 @@ export function LandingDemo() {
               <p>Prévia do CRM</p>
               {replied ? (
                 <>
-                  <strong>Marina <span>Novo interesse</span></strong>
+                  <strong>Marina <span>Em conversa</span></strong>
                   <span>{recipe.post} · Respondeu no Direct</span>
                 </>
               ) : (
                 <span>{sent ? "DM simulada. Aguardando resposta para criar o cartão." : "O cartão aparece após a resposta no Direct."}</span>
               )}
             </div>
+            {replied && (
+              <div className={styles.followDemo}>
+                <strong>Próximo retorno</strong>
+                <div className={styles.followModes} aria-label="Janela de mensagens na simulação">
+                  <button type="button" aria-pressed={windowOpen} onClick={() => setWindowOpen(true)}>Janela aberta</button>
+                  <button type="button" aria-pressed={!windowOpen} onClick={() => setWindowOpen(false)}>Janela fechada</button>
+                </div>
+                <p role="status">{windowOpen
+                  ? "Mensagem agendada na simulação para daqui a 1 hora."
+                  : "Tarefa criada na simulação. Aguarde nova interação no Direct."}</p>
+              </div>
+            )}
           </div>
         </div>
       </div>
