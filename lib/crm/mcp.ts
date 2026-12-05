@@ -1,0 +1,152 @@
+import { createHash, timingSafeEqual } from "node:crypto";
+
+const MODERN = "2026-07-28";
+const LEGACY = ["2025-11-25", "2025-06-18", "2025-03-26"];
+const SUPPORTED = [MODERN, ...LEGACY];
+const SERVER = { name: "anzol-crm", version: "1.0.0" };
+const TOOL = "crm_resumo";
+const INSTRUCTIONS = "Consulte os totais do CRM do Direct e as publicações de origem. Os dados pertencem ao workspace autorizado. Use os totais para explicar oportunidades e tarefas de retorno.";
+
+const tools = [{
+  name: TOOL,
+  description: "Mostra leads por etapa, retornos pendentes por status e até dez publicações por volume de leads.",
+  inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+}];
+
+const headers = { "Cache-Control": "no-store" };
+const limit = 16_384;
+
+function record(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown> : undefined;
+}
+
+function digest(secret: string) {
+  return createHash("sha256").update(secret).digest();
+}
+
+function isAuthorized(header: string | null, token: string) {
+  const supplied = /^Bearer ([^\s]+)$/i.exec(header ?? "")?.[1];
+  return Boolean(supplied && timingSafeEqual(digest(supplied), digest(token)));
+}
+
+async function readBody(request: Request): Promise<unknown> {
+  if (Number(request.headers.get("content-length")) > limit) throw new RangeError();
+  const reader = request.body?.getReader();
+  if (!reader) return null;
+  const decoder = new TextDecoder();
+  let length = 0;
+  let text = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    length += value.byteLength;
+    if (length > limit) {
+      await reader.cancel();
+      throw new RangeError();
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+  return JSON.parse(text + decoder.decode());
+}
+
+type McpConfig = {
+  token?: string;
+  workspaceId?: string;
+  origin?: string;
+  summarize: (workspaceId: string) => Promise<unknown>;
+};
+
+export async function handleCrmMcp(request: Request, config: McpConfig): Promise<Response> {
+  if (request.method !== "POST") {
+    return new Response(null, { status: 405, headers: { ...headers, Allow: "POST" } });
+  }
+
+  const origin = request.headers.get("origin");
+  if (origin && origin !== (config.origin ?? new URL(request.url).origin)) {
+    return new Response(null, { status: 403, headers });
+  }
+  const workspaceId = config.workspaceId?.trim();
+  if (!workspaceId || !config.token || config.token.length < 32) {
+    return new Response(null, { status: 503, headers });
+  }
+  if (!isAuthorized(request.headers.get("authorization"), config.token)) {
+    return new Response(null, { status: 401, headers: { ...headers, "WWW-Authenticate": "Bearer realm=\"Anzol CRM\"" } });
+  }
+  if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
+    return new Response(null, { status: 415, headers });
+  }
+
+  let body;
+  try {
+    body = record(await readBody(request));
+  } catch (error) {
+    if (error instanceof RangeError) return new Response(null, { status: 413, headers });
+    return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, { status: 400, headers });
+  }
+
+  const method = body?.method;
+  const params = record(body?.params);
+  const requestId = body?.id;
+  const hasId = typeof requestId === "string" || typeof requestId === "number";
+  const id = hasId ? requestId : null;
+  const fail = (code: number, message: string, status = 200, data?: object) => Response.json({
+    jsonrpc: "2.0", id, error: { code, message, ...(data ? { data } : {}) },
+  }, { status, headers });
+  if (body?.jsonrpc !== "2.0" || typeof method !== "string") return fail(-32600, "Invalid Request", 400);
+
+  const version = request.headers.get("mcp-protocol-version");
+  const declared = record(params?._meta)?.["io.modelcontextprotocol/protocolVersion"];
+  if (version && !SUPPORTED.includes(version)) {
+    return fail(-32022, "Unsupported protocol version", 400, { supported: SUPPORTED, requested: version });
+  }
+  const modern = version === MODERN || declared === MODERN;
+  if (modern && (
+    version !== MODERN || declared !== MODERN || request.headers.get("mcp-method") !== method ||
+    (method === "tools/call" && request.headers.get("mcp-name") !== params?.name)
+  )) {
+    return fail(-32020, "MCP headers do not match the request", 400);
+  }
+  if (!hasId) return new Response(null, { status: 202, headers });
+
+  const reply = (result: object) => Response.json({
+    jsonrpc: "2.0", id,
+    result: modern ? {
+      resultType: "complete", ...result, _meta: { "io.modelcontextprotocol/serverInfo": SERVER },
+    } : result,
+  }, { headers });
+
+  if (method === "server/discover" && modern) {
+    return reply({ supportedVersions: SUPPORTED, capabilities: { tools: {} }, instructions: INSTRUCTIONS });
+  }
+  if (method === "initialize" && !modern) {
+    const requested = typeof params?.protocolVersion === "string" ? params.protocolVersion : "";
+    return reply({
+      protocolVersion: LEGACY.includes(requested) ? requested : LEGACY[0],
+      capabilities: { tools: {} },
+      serverInfo: SERVER,
+      instructions: INSTRUCTIONS,
+    });
+  }
+  if (method === "ping") return reply({});
+  if (method === "tools/list") return reply({ tools });
+  if (method !== "tools/call") return fail(-32601, "Method not found", modern ? 404 : 200);
+  const args = record(params?.arguments);
+  if (params?.name !== TOOL || (params.arguments !== undefined && (!args || Object.keys(args).length))) {
+    return fail(-32602, "Invalid tool name or arguments");
+  }
+
+  try {
+    const result = await config.summarize(workspaceId);
+    return reply({
+      content: [{ type: "text", text: JSON.stringify(result) }],
+      structuredContent: result,
+    });
+  } catch {
+    return reply({
+      isError: true,
+      content: [{ type: "text", text: "Não foi possível consultar o CRM agora." }],
+    });
+  }
+}

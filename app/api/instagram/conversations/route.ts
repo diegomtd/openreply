@@ -7,6 +7,7 @@ import {
   MetaApiError,
 } from "@/lib/meta/client";
 import { decryptToken } from "@/lib/meta/oauth";
+import { prisma } from "@/lib/db/client";
 
 export interface ConversationListItem {
   id: string;
@@ -113,8 +114,9 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const text = body.text?.trim();
-  if (!body.recipientId || !text) {
+  const text = typeof body?.text === "string" ? body.text.trim() : "";
+  const recipientId = body?.recipientId;
+  if (typeof recipientId !== "string" || !recipientId || !text) {
     return NextResponse.json(
       { success: false, error: "A recipient and message are required." },
       { status: 400 }
@@ -134,10 +136,22 @@ export async function POST(request: NextRequest) {
 
   try {
     const accessToken = decryptToken(account.accessToken);
+    await prisma.$transaction(async (tx) => {
+      const where = { workspaceId, instagramAccountId: account.id, igsid: recipientId };
+      await tx.contact.updateMany({
+        where: { ...where, crmFollowUps: { some: { automatic: true, status: { in: ["SCHEDULED", "SENDING"] } } } },
+        data: { crmPaused: true },
+      });
+      await tx.crmFollowUp.updateMany({
+        where: { status: "SCHEDULED", automatic: true, contact: where },
+        data: { status: "CANCELLED", reason: "A equipe assumiu o atendimento no Direct." },
+      });
+    });
+
     const result = await sendDirectMessage(
       accessToken,
       account.instagramId,
-      body.recipientId,
+      recipientId,
       text
     );
     return NextResponse.json({ success: true, data: result });

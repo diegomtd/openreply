@@ -46,6 +46,7 @@ import {
 } from "@/lib/billing/usage";
 import { recordWorkerAlert } from "@/lib/ops/worker-health";
 import { isWindowOpen } from "@/lib/broadcast/window";
+import { getInboundMessageTime } from "@/lib/crm/policy";
 import { decideSequenceStep } from "@/lib/funnels/sequence";
 import { isTokenDead, markTokenInvalid } from "@/lib/meta/account-health";
 import {
@@ -745,6 +746,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
         automationId: automation.id,
         scopeKey: mediaId,
         commenterName,
+        sourceMediaId: mediaId,
       });
       contact = { ...commentContact, lastAutomationSentAt: new Date() };
 
@@ -1222,6 +1224,17 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
     igsid: senderId,
     inbound: true,
   });
+
+  const inboundAt = trigger === "STORY_MENTION" ? null : getInboundMessageTime(job.data.sentAtMs, new Date());
+  if (inboundAt) {
+    await prisma.contact.updateMany({
+      where: {
+        id: contact.id,
+        OR: [{ lastInboundMessageAt: null }, { lastInboundMessageAt: { lt: inboundAt } }],
+      },
+      data: { lastInboundMessageAt: inboundAt },
+    });
+  }
 
   // A stop word never gets an automated answer — it silences every automation
   // for this person instead. Checked before any campaign matching so an opt-out

@@ -73,6 +73,7 @@ export interface ProcessMessageJob {
   senderId: string;
   trigger?: MessageTrigger;
   storyId?: string;
+  sentAtMs?: number;
 }
 
 // One person inside one Envio ativo. Deliberately one job per recipient rather

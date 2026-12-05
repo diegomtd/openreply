@@ -63,6 +63,7 @@ interface WebhookEntry {
   messaging?: Array<{
     sender?: { id?: string };
     recipient?: { id?: string };
+    timestamp?: number;
     postback?: { mid?: string; title?: string; payload?: string };
     read?: { watermark?: number; seq?: number };
     message?: {
@@ -95,6 +96,7 @@ export interface WebhookMessageEvent {
   messageText: string;
   senderId: string;
   trigger: MessageTrigger;
+  sentAtMs?: number;
   /** Id do story respondido ou mencionado, quando a Meta informa. */
   storyId?: string;
 }
@@ -252,6 +254,7 @@ export function parseMessageEvents(
         messageText: text ?? "",
         senderId,
         trigger,
+        ...(typeof messaging.timestamp === "number" ? { sentAtMs: messaging.timestamp } : {}),
         ...(repliedStoryId ? { storyId: repliedStoryId } : {}),
       });
     }
