@@ -10,6 +10,26 @@ Deixa um agente de IA (o Netuno, do ecossistema Oceano Azul) ler e operar as con
 
 Toda chamada leva `Authorization: Bearer <chave>`. A chave dá leitura de DMs e resposta em nome das contas: trate como senha.
 
+## CLI de leitura para uso interno
+
+No servidor, gere uma chave diferente da chave de operação. Configure
+`OPENREPLY_AGENT_READ_TOKEN` (pelo menos 32 caracteres) e
+`OPENREPLY_AGENT_READ_WORKSPACE_ID` com o ID do workspace piloto.
+
+Na máquina em que o CLI roda, injete a chave pelo secret manager com o nome
+`ANZOL_API_TOKEN` e use uma origem de staging em `ANZOL_API_ORIGIN`.
+O CLI roda com Node.js 20 ou superior.
+
+```sh
+node scripts/anzol.mjs contas
+node scripts/anzol.mjs midias @perfil
+node scripts/anzol.mjs metricas @perfil
+```
+
+A chave de leitura permite consultar contas, mídias e métricas do workspace
+configurado. O servidor restringe a chave a essas rotas. A autenticação privada
+do CLI é distinta do login OAuth para um app do ChatGPT.
+
 ## Rotas
 
 `:conta` aceita o id interno, o id do Instagram ou o @.

@@ -47,6 +47,7 @@ export type AgentRequest = {
   path: string[];
   query: URLSearchParams;
   body: unknown;
+  readWorkspaceId?: string;
 };
 
 export type AgentResponse = { status: number; body: unknown };
@@ -102,17 +103,16 @@ function accountSummary(a: InstagramAccount) {
   };
 }
 
-function workspaceFilter() {
-  const workspaceId = process.env.OPENREPLY_AGENT_WORKSPACE_ID;
+function workspaceFilter(workspaceId = process.env.OPENREPLY_AGENT_WORKSPACE_ID) {
   return workspaceId ? { workspaceId } : {};
 }
 
 /** Aceita o id interno, o id do Instagram ou o @ da conta. */
-async function findAccount(ref: string) {
+async function findAccount(ref: string, workspaceId?: string) {
   const handle = ref.replace(/^@/, "");
   return prisma.instagramAccount.findFirst({
     where: {
-      ...workspaceFilter(),
+      ...workspaceFilter(workspaceId),
       OR: [
         { id: ref },
         { instagramId: ref },
@@ -558,13 +558,13 @@ async function publishLimit(account: InstagramAccount, token: string) {
 }
 
 export async function handleAgentRequest(req: AgentRequest): Promise<AgentResponse> {
-  const { method, path, query, body } = req;
+  const { method, path, query, body, readWorkspaceId } = req;
   const [root, accountRef, resource, id, action] = path;
 
   try {
     if (method === "GET" && root === "accounts" && path.length === 1) {
       const accounts = await prisma.instagramAccount.findMany({
-        where: workspaceFilter(),
+        where: workspaceFilter(readWorkspaceId),
         orderBy: { connectedAt: "asc" },
       });
       return ok({ accounts: accounts.map(accountSummary) });
@@ -578,7 +578,7 @@ export async function handleAgentRequest(req: AgentRequest): Promise<AgentRespon
       return fail(404, "Not found.");
     }
 
-    const account = await findAccount(decodeURIComponent(accountRef));
+    const account = await findAccount(decodeURIComponent(accountRef), readWorkspaceId);
     if (!account) return fail(404, `Account not found: ${accountRef}`);
     if (account.tokenInvalidAt) {
       return fail(

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { checkAgentAuth } from "@/lib/agent/auth";
+import { checkAgentAuth, isAgentReadPath } from "@/lib/agent/auth";
 import { handleAgentRequest } from "@/lib/agent/router";
 
 export const runtime = "nodejs";
@@ -14,17 +14,22 @@ async function handle(request: NextRequest, { params }: RouteProps) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
 
+  const { path } = await params;
+  if (auth.readWorkspaceId && !isAgentReadPath(request.method, path)) {
+    return NextResponse.json({ error: "This token cannot access this route." }, { status: 403 });
+  }
+
   let body: unknown = undefined;
   if (request.method === "POST") {
     body = await request.json().catch(() => undefined);
   }
 
-  const { path } = await params;
   const result = await handleAgentRequest({
     method: request.method,
     path,
     query: request.nextUrl.searchParams,
     body,
+    readWorkspaceId: auth.readWorkspaceId,
   });
   return NextResponse.json(result.body, { status: result.status });
 }
