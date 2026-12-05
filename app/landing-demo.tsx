@@ -106,6 +106,7 @@ export function LandingDemo() {
 
   function simulate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setWindowOpen(true);
     setResult(words(comment).includes(words(recipe.keyword)[0]) ? "sent" : "unmatched");
   }
 
