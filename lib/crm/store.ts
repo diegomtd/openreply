@@ -125,7 +125,10 @@ export async function updateCrm(workspaceId: string, action: z.infer<typeof crmA
       if (!contact) return { status: 404, error: "Contato não encontrado." };
 
       if (action.action === "promote") {
-        await tx.contact.updateMany({ where: { ...where, crmStage: null }, data: { crmStage: "NEW" } });
+        await tx.contact.updateMany({
+          where: { ...where, crmStage: null, lastInboundAt: null },
+          data: { crmStage: "NEW" },
+        });
         return ok();
       }
       if (!contact.crmStage && !contact.lastInboundAt) {

@@ -428,13 +428,9 @@ export async function recordAutomationSend(params: {
     // primeiro. Como condição e escrita vão na mesma instrução, dois envios
     // simultâneos não conseguem se atropelar.
     prisma.contact.updateMany({
-      where: { id: contactId, sourceAutomationId: null },
-      data: { sourceAutomationId: automationId },
+      where: { id: contactId, sourceAutomationId: null, sourceMediaId: null },
+      data: { sourceAutomationId: automationId, ...(sourceMediaId ? { sourceMediaId } : {}) },
     }),
-    ...(sourceMediaId ? [prisma.contact.updateMany({
-      where: { id: contactId, sourceMediaId: null, sourceAutomationId: automationId },
-      data: { sourceMediaId },
-    })] : []),
   ]);
 }
 
