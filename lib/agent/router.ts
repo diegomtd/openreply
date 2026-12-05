@@ -133,6 +133,9 @@ async function listMedia(account: InstagramAccount, token: string, query: URLSea
   const limit = intParam(query, "limit", 25, MAX_MEDIA);
   const media = await getAllUserMedia(token, limit);
   const withInsights = query.get("insights") !== "0";
+  // retention=1 (banco de conteúdo da Firma): retenção dos Reels e views dos posts de feed.
+  // Chamada à parte e por métrica: métrica "em desenvolvimento" da Meta que falhar não derruba as outras.
+  const withRetention = withInsights && query.get("retention") === "1";
   let permissionDenied = false;
 
   const insights = withInsights
@@ -149,6 +152,27 @@ async function listMedia(account: InstagramAccount, token: string, query: URLSea
       })
     : media.map(() => null);
 
+  const retention = withRetention
+    ? await mapLimited(
+        media.map((m, index) => ({ m, views: insights[index]?.views })),
+        INSIGHTS_CONCURRENCY,
+        async ({ m, views }) => {
+          const metrics = m.media_product_type === "REELS"
+            ? ["ig_reels_avg_watch_time", "reels_skip_rate"]
+            : views == null ? ["views"] : [];
+          const out: Record<string, number> = {};
+          for (const metric of metrics) {
+            try {
+              Object.assign(out, await getMediaInsights(token, m.id, [metric]));
+            } catch {
+              // métrica indisponível para este post: segue sem ela
+            }
+          }
+          return out;
+        },
+      )
+    : media.map(() => null);
+
   return ok({
     account: account.username,
     insightsPermissionDenied: permissionDenied,
@@ -161,6 +185,14 @@ async function listMedia(account: InstagramAccount, token: string, query: URLSea
       likes: m.like_count ?? 0,
       comments: m.comments_count ?? 0,
       ...(insights[i] ?? {}),
+      ...(withRetention
+        ? {
+            mediaUrl: isVideoLike(m) ? m.media_url ?? null : null,
+            avgWatchTimeMs: retention[i]?.ig_reels_avg_watch_time ?? null,
+            skipRate: retention[i]?.reels_skip_rate ?? null,
+            ...(retention[i]?.views != null ? { views: retention[i]?.views } : {}),
+          }
+        : {}),
     })),
   });
 }

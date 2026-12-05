@@ -115,6 +115,10 @@ export interface InstagramMediaInsights {
   saved?: number;
   shares?: number;
   total_interactions?: number;
+  /** Reels: tempo médio assistido, em milissegundos. */
+  ig_reels_avg_watch_time?: number;
+  /** Reels: % das visualizações que pularam nos 3 primeiros segundos (estimado). */
+  reels_skip_rate?: number;
 }
 
 interface TokenResponse {
@@ -665,8 +669,10 @@ export async function getMediaInsights(
 
   const result: InstagramMediaInsights = {};
   for (const entry of data.data) {
-    result[entry.name as keyof InstagramMediaInsights] =
-      entry.values?.[0]?.value ?? 0;
+    const value = entry.values?.[0]?.value;
+    const retentionMetric = entry.name === "ig_reels_avg_watch_time" || entry.name === "reels_skip_rate";
+    if (retentionMetric && (typeof value !== "number" || !Number.isFinite(value))) continue;
+    result[entry.name as keyof InstagramMediaInsights] = value ?? 0;
   }
   return result;
 }
