@@ -669,8 +669,10 @@ export async function getMediaInsights(
 
   const result: InstagramMediaInsights = {};
   for (const entry of data.data) {
-    result[entry.name as keyof InstagramMediaInsights] =
-      entry.values?.[0]?.value ?? 0;
+    const value = entry.values?.[0]?.value;
+    const retentionMetric = entry.name === "ig_reels_avg_watch_time" || entry.name === "reels_skip_rate";
+    if (retentionMetric && (typeof value !== "number" || !Number.isFinite(value))) continue;
+    result[entry.name as keyof InstagramMediaInsights] = value ?? 0;
   }
   return result;
 }

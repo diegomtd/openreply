@@ -153,20 +153,24 @@ async function listMedia(account: InstagramAccount, token: string, query: URLSea
     : media.map(() => null);
 
   const retention = withRetention
-    ? await mapLimited(media, INSIGHTS_CONCURRENCY, async (m) => {
-        const metrics = m.media_product_type === "REELS"
-          ? ["ig_reels_avg_watch_time", "reels_skip_rate"]
-          : isVideoLike(m) ? [] : ["views"];
-        const out: Record<string, number> = {};
-        for (const metric of metrics) {
-          try {
-            Object.assign(out, await getMediaInsights(token, m.id, [metric]));
-          } catch {
-            // métrica indisponível para este post: segue sem ela
+    ? await mapLimited(
+        media.map((m, index) => ({ m, views: insights[index]?.views })),
+        INSIGHTS_CONCURRENCY,
+        async ({ m, views }) => {
+          const metrics = m.media_product_type === "REELS"
+            ? ["ig_reels_avg_watch_time", "reels_skip_rate"]
+            : views == null ? ["views"] : [];
+          const out: Record<string, number> = {};
+          for (const metric of metrics) {
+            try {
+              Object.assign(out, await getMediaInsights(token, m.id, [metric]));
+            } catch {
+              // métrica indisponível para este post: segue sem ela
+            }
           }
-        }
-        return out;
-      })
+          return out;
+        },
+      )
     : media.map(() => null);
 
   return ok({

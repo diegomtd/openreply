@@ -198,21 +198,28 @@ describe("retenção (banco de conteúdo)", () => {
     meta.getAllUserMedia.mockResolvedValue([
       { id: "r1", media_type: "VIDEO", media_product_type: "REELS", media_url: "https://cdn/v.mp4", timestamp: "t" },
       { id: "f1", media_type: "CAROUSEL_ALBUM", media_product_type: "FEED", timestamp: "t" },
+      { id: "f2", media_type: "VIDEO", media_product_type: "FEED", media_url: "https://cdn/feed.mp4", timestamp: "t" },
     ]);
     const insights = vi.mocked(getMediaInsights);
     insights.mockImplementation(async (_t, id, metrics) => {
       if (metrics.includes("reels_skip_rate")) throw new Error("em desenvolvimento");
       if (metrics[0] === "ig_reels_avg_watch_time") return { ig_reels_avg_watch_time: 7400 };
-      if (id === "f1" && metrics.length === 1 && metrics[0] === "views") return { views: 900 };
+      if (metrics.length === 1 && metrics[0] === "views") return { views: id === "f1" ? 900 : 420 };
       return { reach: 10 };
     });
     const res = await req("GET", "accounts/acc1/media", undefined, "retention=1");
     const media = (res.body as { media: Record<string, unknown>[] }).media;
     expect(media[0]).toMatchObject({ avgWatchTimeMs: 7400, skipRate: null, mediaUrl: "https://cdn/v.mp4", reach: 10 });
     expect(media[1]).toMatchObject({ views: 900, mediaUrl: null });
+    expect(media[2]).toMatchObject({ views: 420, mediaUrl: "https://cdn/feed.mp4" });
 
     const sem = await req("GET", "accounts/acc1/media");
     expect((sem.body as { media: Record<string, unknown>[] }).media[0]).not.toHaveProperty("avgWatchTimeMs");
+
+    insights.mockClear();
+    const semInsights = await req("GET", "accounts/acc1/media", undefined, "retention=1&insights=0");
+    expect((semInsights.body as { media: Record<string, unknown>[] }).media[0]).not.toHaveProperty("avgWatchTimeMs");
+    expect(insights).not.toHaveBeenCalled();
   });
 });
 
