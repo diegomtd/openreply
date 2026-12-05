@@ -46,6 +46,7 @@ vi.mock("@/lib/meta/client", () => {
 });
 
 import { checkAgentAuth } from "@/lib/agent/auth";
+import { getMediaInsights } from "@/lib/meta/client";
 import { handleAgentRequest } from "@/lib/agent/router";
 
 const TOKEN = "x".repeat(40);
@@ -189,6 +190,29 @@ describe("comentários", () => {
     expect(porId.c1).toMatchObject({ keyword: "firma", status: "PENDING" });
     expect(porId.c2).toBeNull();
     expect(porId.c3).toMatchObject({ status: "FAILED" });
+  });
+});
+
+describe("retenção (banco de conteúdo)", () => {
+  it("traz tempo médio e pulo nos 3 s dos Reels e views do feed só com retention=1", async () => {
+    meta.getAllUserMedia.mockResolvedValue([
+      { id: "r1", media_type: "VIDEO", media_product_type: "REELS", media_url: "https://cdn/v.mp4", timestamp: "t" },
+      { id: "f1", media_type: "CAROUSEL_ALBUM", media_product_type: "FEED", timestamp: "t" },
+    ]);
+    const insights = vi.mocked(getMediaInsights);
+    insights.mockImplementation(async (_t, id, metrics) => {
+      if (metrics.includes("reels_skip_rate")) throw new Error("em desenvolvimento");
+      if (metrics[0] === "ig_reels_avg_watch_time") return { ig_reels_avg_watch_time: 7400 };
+      if (id === "f1" && metrics.length === 1 && metrics[0] === "views") return { views: 900 };
+      return { reach: 10 };
+    });
+    const res = await req("GET", "accounts/acc1/media", undefined, "retention=1");
+    const media = (res.body as { media: Record<string, unknown>[] }).media;
+    expect(media[0]).toMatchObject({ avgWatchTimeMs: 7400, skipRate: null, mediaUrl: "https://cdn/v.mp4", reach: 10 });
+    expect(media[1]).toMatchObject({ views: 900, mediaUrl: null });
+
+    const sem = await req("GET", "accounts/acc1/media");
+    expect((sem.body as { media: Record<string, unknown>[] }).media[0]).not.toHaveProperty("avgWatchTimeMs");
   });
 });
 

@@ -115,6 +115,10 @@ export interface InstagramMediaInsights {
   saved?: number;
   shares?: number;
   total_interactions?: number;
+  /** Reels: tempo médio assistido, em milissegundos. */
+  ig_reels_avg_watch_time?: number;
+  /** Reels: % das visualizações que pularam nos 3 primeiros segundos (estimado). */
+  reels_skip_rate?: number;
 }
 
 interface TokenResponse {
