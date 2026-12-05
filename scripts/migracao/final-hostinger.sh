@@ -1,21 +1,59 @@
 #!/usr/bin/env bash
-# Virada: roda como root na HOSTINGER. Desliga só o worker e o cron do OpenReply (o web segue
-# no ar até o DNS mudar), tira o dump final do banco e da fila e manda direto para a Contabo.
-# Para desfazer: docker service scale openreply_worker=1 openreply_cron=1
-set -eu
+# Virada do OpenReply na Hostinger. Informe a conta e o host SSH da Contabo.
+# Em sucesso, o worker e o cron da origem ficam parados até a virada.
+set -euo pipefail
 umask 077
-D=/root/migracao-final
-rm -rf "$D"; mkdir -p "$D"; cd "$D"
+
+destino=${1:-}
+if [[ ! "$destino" =~ ^[[:alnum:]_][[:alnum:]_.-]*@[[:alnum:]][[:alnum:].-]*$ ]]; then
+  echo "Uso: bash scripts/migracao/final-hostinger.sh usuario@host" >&2
+  exit 2
+fi
+
+pg=$(docker ps -qf name=openreply_postgres)
+rd=$(docker ps -qf name=openreply_redis)
+if [[ -z "$pg" || -z "$rd" || "$pg" == *$'\n'* || "$rd" == *$'\n'* ]]; then
+  echo "Esperava um contêiner de Postgres e um de Redis. Virada cancelada." >&2
+  exit 1
+fi
+
+worker_replicas=$(docker service inspect -f '{{.Spec.Mode.Replicated.Replicas}}' openreply_worker)
+cron_replicas=$(docker service inspect -f '{{.Spec.Mode.Replicated.Replicas}}' openreply_cron)
+if [[ ! "$worker_replicas" =~ ^[0-9]+$ || ! "$cron_replicas" =~ ^[0-9]+$ ]]; then
+  echo "Não foi possível identificar as réplicas da origem. Virada cancelada." >&2
+  exit 1
+fi
+
+D=$(mktemp -d)
+cd "$D"
+restaurar_origem() {
+  local rc=$?
+  if (( rc != 0 )); then
+    if docker service scale -d "openreply_worker=$worker_replicas" "openreply_cron=$cron_replicas" >/dev/null; then
+      echo "Virada interrompida. Réplicas originais restauradas. Arquivos locais em $D." >&2
+    else
+      echo "Falhou ao restaurar réplicas. Confira worker=$worker_replicas e cron=$cron_replicas." >&2
+    fi
+  fi
+  exit "$rc"
+}
+trap restaurar_origem EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 docker service scale -d openreply_worker=0 openreply_cron=0 >/dev/null
-echo "  ok  worker e cron desligados na Hostinger"
 sleep 20
-pg=$(docker ps -qf name=openreply_postgres | head -1)
+
 docker exec "$pg" sh -c 'pg_dumpall -U "${POSTGRES_USER:-postgres}"' | gzip > final.sql.gz
-echo "  ok  dump final do banco $(du -h final.sql.gz | cut -f1)"
-rd=$(docker ps -qf name=openreply_redis | head -1)
-pass=$(docker inspect -f '{{json .Config.Cmd}} {{json .Args}}' "$rd" | grep -oE 'requirepass[", ]+[^", ]+' | head -1 | sed -E 's/requirepass[", ]+//')
-docker exec -e REDISCLI_AUTH="$pass" "$rd" redis-cli SAVE >/dev/null 2>&1 || true
-docker cp "$rd:/data/dump.rdb" final.rdb && echo "  ok  fila (redis) salva"
-echo "Agora a senha root da Contabo:"
-scp -o StrictHostKeyChecking=accept-new final.sql.gz final.rdb root@169.58.190.45:/root/
-echo "  ok  enviado para a Contabo"
+gzip -t final.sql.gz
+
+config=$(docker inspect -f '{{json .Config.Cmd}} {{json .Args}}' "$rd")
+pass=$(printf '%s\n' "$config" | sed -nE 's/.*requirepass[", ]+([^", ]+).*/\1/p')
+if [[ $(docker exec -e REDISCLI_AUTH="$pass" "$rd" redis-cli SAVE) != "OK" ]]; then
+  echo "O Redis não confirmou uma cópia nova da fila." >&2
+  exit 1
+fi
+docker cp "$rd:/data/dump.rdb" final.rdb
+[[ -s final.rdb ]]
+
+scp -o StrictHostKeyChecking=yes final.sql.gz final.rdb "$destino:/root/"
+echo "Dump e fila enviados. As réplicas da origem seguem pausadas. Arquivos locais em $D."
