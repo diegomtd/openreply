@@ -6,6 +6,9 @@ on:
     paths:
       - 'app/page.tsx'
       - 'app/landing-demo.tsx'
+      - 'app/landing-story.tsx'
+      - 'app/landing-story.module.css'
+      - 'public/landing/**'
       - 'app/landing.module.css'
       - 'scripts/test-landing-browser.mjs'
       - '.github/workflows/landing-browser.yml'
@@ -52,4 +55,10 @@ jobs:
             sleep 1
           done
           export ANZOL_BROWSER_MODULE="$RUNNER_TEMP/anzol-browser/node_modules/playwright/index.mjs"
+          export ANZOL_BROWSER_CAPTURE="$RUNNER_TEMP/anzol-landing"
           node scripts/test-landing-browser.mjs || { cat "$RUNNER_TEMP/anzol-server.log"; exit 1; }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: anzol-landing
+          path: ${{ runner.temp }}/anzol-landing
+          retention-days: 7

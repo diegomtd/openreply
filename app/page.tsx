@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
+import Image from "next/image";
 import Link from "next/link";
 import { LandingDemo } from "./landing-demo";
+import { LandingStory } from "./landing-story";
 import styles from "./landing.module.css";
 
 export const metadata: Metadata = {
   title: "Anzol | CRM de vendas no Direct do Instagram",
   description:
-    "Veja qual publicação trouxe cada pedido. Organize conversas, responsáveis e retornos no CRM do Direct.",
+    "Responda comentários no Direct, organize os interessados e acompanhe quem precisa de retorno. Experimente uma campanha na página do Anzol.",
 };
 
 const faq = [
@@ -46,8 +48,8 @@ export default function LandingPage() {
         <div className={styles.nav}>
           <Brand />
           <nav aria-label="Página de vendas" className={styles.navLinks}>
-            <a href="#simulador">Como funciona</a>
-            <a href="#crm">CRM</a>
+            <a href="#historia">Como funciona</a>
+            <a href="#simulador">Simulador</a>
             <a href="#piloto">Piloto</a>
           </nav>
           <Link className={styles.login} href="/login">Entrar</Link>
@@ -56,49 +58,37 @@ export default function LandingPage() {
 
       <main>
         <section className={styles.hero} aria-labelledby="hero-title">
-          <div>
-            <p className={styles.eyebrow}>VENDAS PELO INSTAGRAM</p>
-            <h1 id="hero-title">Do comentário à venda <em>no Direct.</em></h1>
+          <picture className={styles.heroArt}>
+            <source media="(max-width: 680px)" srcSet="/landing/boia-mobile.webp" />
+            <Image
+              src="/landing/boia-desktop.webp"
+              alt=""
+              width={1536}
+              height={1024}
+              unoptimized
+              loading="eager"
+              fetchPriority="high"
+            />
+          </picture>
+          <div className={styles.heroInner}>
+            <p className={styles.eyebrow}>CRM PARA VENDER PELO INSTAGRAM</p>
+            <h1 id="hero-title">Quantas vendas ficaram <em>sem resposta</em> no seu Direct?</h1>
             <p className={styles.heroCopy}>
-              Veja qual publicação trouxe cada interessado, acompanhe a conversa e saiba quem precisa de retorno no Instagram.
+              Alguém comenta no seu Reel, pede o catálogo e a conversa some. Com o Anzol, ela vira uma oportunidade com origem, responsável e hora de voltar.
             </p>
             <div className={styles.actions}>
-              <a className={styles.primary} href="#simulador">Testar uma venda <span aria-hidden="true">↓</span></a>
-              <a className={styles.secondary} href="#piloto">Conhecer o piloto <span aria-hidden="true">↗</span></a>
-            </div>
-            <p className={styles.heroNote}>A demonstração usa dados fictícios e funciona sem login.</p>
-          </div>
-
-          <div className={styles.heroExample} aria-label="Exemplo de um comentário que abre uma conversa">
-            <div className={styles.exampleHeader}>
-              <span className={styles.exampleMark} aria-hidden="true">↳</span>
-              <strong>Do comentário ao Direct</strong>
-              <span>Exemplo</span>
-            </div>
-            <div className={styles.heroPost}>
-              <p>PUBLICAÇÃO</p>
-              <strong>Quer receber<br />o catálogo?</strong>
-              <span>Comente <b>CATÁLOGO</b></span>
-            </div>
-            <div className={styles.heroConversation}>
-              <p><span>@marina.exemplo</span> Quero o catálogo!</p>
-              <div className={styles.heroBubble}>
-                Oi, Marina! Quer ver os modelos e valores?
-              </div>
-              <div className={styles.heroReply}>Quero ver os modelos <span aria-hidden="true">↗</span></div>
-              <div className={styles.heroLead}>
-                <strong>Marina</strong><span>Em conversa</span>
-                <small>Origem: Reel do catálogo</small>
-              </div>
+              <a className={styles.primary} href="#historia">Veja uma venda acontecer <span aria-hidden="true">↓</span></a>
+              <a className={styles.secondary} href="#simulador">Ir para o simulador</a>
             </div>
           </div>
         </section>
 
+        <LandingStory />
         <LandingDemo />
 
         <section className={styles.pilot} id="crm" aria-labelledby="pilot-title">
           <div>
-            <h2 id="pilot-title">Quem pediu preço? Quem ficou de receber proposta?</h2>
+            <h2 id="pilot-title">Veja quem está a um passo da compra.</h2>
             <p>
               No CRM do Direct, cada interessado tem uma etapa, um responsável e um próximo passo. O quadro liga a negociação à conversa e à publicação de origem.
             </p>
@@ -141,7 +131,7 @@ export default function LandingPage() {
         </section>
 
         <section className={styles.cta} aria-labelledby="cta-title">
-          <h2 id="cta-title">Qual post trouxe mais interessados?</h2>
+          <h2 id="cta-title">Use seu próximo Reel para abrir conversas.</h2>
           <Link className={styles.primary} href="/login">Acessar o Anzol <span aria-hidden="true">↗</span></Link>
         </section>
       </main>
