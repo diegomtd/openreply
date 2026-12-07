@@ -41,6 +41,8 @@ export interface WebhookCommentEvent {
   mediaId: string;
 }
 
+type Referral = { ref?: string; ad_id?: string };
+
 interface WebhookEntry {
   id: string;
   time: number;
@@ -58,13 +60,17 @@ interface WebhookEntry {
         id?: string;
       };
       media_id?: string;
+      sender?: { id?: string };
+      recipient?: { id?: string };
+      referral?: Referral;
     };
   }>;
   messaging?: Array<{
     sender?: { id?: string };
     recipient?: { id?: string };
     timestamp?: number;
-    postback?: { mid?: string; title?: string; payload?: string };
+    referral?: Referral;
+    postback?: { mid?: string; title?: string; payload?: string; referral?: Referral };
     read?: { watermark?: number; seq?: number };
     message?: {
       mid?: string;
@@ -72,6 +78,7 @@ interface WebhookEntry {
       is_echo?: boolean;
       is_deleted?: boolean;
       is_unsupported?: boolean;
+      referral?: Referral;
       // Uma resposta a story vem como mensagem normal, com o story respondido
       // aqui. É o único jeito de distinguir de um DM comum.
       reply_to?: { story?: { id?: string; url?: string }; mid?: string };
@@ -262,6 +269,37 @@ export function parseMessageEvents(
     }
   }
 
+  return events;
+}
+
+export type WebhookReferral = {
+  instagramAccountId: string;
+  senderId: string;
+  ref: string | null;
+  adId: string | null;
+};
+
+/** Attribution can travel on the signed message, a postback, or its own event. */
+export function parseReferralEvents(payload: WebhookPayload): WebhookReferral[] {
+  if (payload.object !== "instagram") return [];
+  const events: WebhookReferral[] = [];
+  function append(account: string | undefined, sender: string | undefined, referral: Referral | undefined) {
+    if (!account || !sender || sender === account || !referral) return;
+    const ref = typeof referral.ref === "string" ? referral.ref.trim().slice(0, 200) || null : null;
+    const adId = typeof referral.ad_id === "string" && /^\d{1,30}$/.test(referral.ad_id) ? referral.ad_id : null;
+    if (ref || adId) events.push({ instagramAccountId: account, senderId: sender, ref, adId });
+  }
+  for (const entry of payload.entry ?? []) {
+    for (const event of entry.messaging ?? []) {
+      if (event.message?.is_echo || event.message?.is_deleted) continue;
+      append(entry.id ?? event.recipient?.id, event.sender?.id,
+        event.message?.referral ?? event.postback?.referral ?? event.referral);
+    }
+    for (const change of entry.changes ?? []) {
+      if (!["messaging_referral", "messaging_referrals"].includes(change.field)) continue;
+      append(entry.id ?? change.value.recipient?.id, change.value.sender?.id, change.value.referral);
+    }
+  }
   return events;
 }
 

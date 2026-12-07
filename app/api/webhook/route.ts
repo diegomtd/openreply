@@ -6,10 +6,12 @@ import {
   parseMessageEvents,
   parsePostbackEvents,
   parseReadEvents,
+  parseReferralEvents,
   verifyWebhookSignature,
 } from "@/lib/meta/webhook";
 import { MESSAGE_JOB_NAME, POSTBACK_JOB_NAME } from "@/lib/queue/client";
 import { markDmLogsRead } from "@/lib/contacts/read-receipts";
+import { recordInstagramReferrals } from "@/lib/instagram/attribution";
 import { Prisma } from "@/app/generated/prisma/client";
 
 const OPENING_DM_READ_FALLBACK_DELAY_MS = 5 * 60 * 1000;
@@ -81,6 +83,8 @@ export async function POST(request: NextRequest) {
     payload as Parameters<typeof parseReadEvents>[0]
   );
 
+  const referralEvents = parseReferralEvents(payload as Parameters<typeof parseReferralEvents>[0]);
+
   // Every event in one delivery belongs to the same connected account, so the
   // workspace is resolved once here rather than per event. The event row is then
   // written once with its workspace already set — this used to be an insert
@@ -90,6 +94,7 @@ export async function POST(request: NextRequest) {
     messageEvents[0]?.instagramAccountId ??
     postbackEvents[0]?.instagramAccountId ??
     readEvents[0]?.instagramAccountId ??
+    referralEvents[0]?.instagramAccountId ??
     null;
   const account = accountId
     ? await prisma.instagramAccount.findUnique({
@@ -111,6 +116,7 @@ export async function POST(request: NextRequest) {
   });
 
   try {
+    await recordInstagramReferrals(referralEvents);
     const queue = getDMQueue();
 
     for (const event of commentEvents) {

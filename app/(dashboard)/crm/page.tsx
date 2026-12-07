@@ -145,6 +145,10 @@ export default async function CrmPage({ searchParams }: { searchParams: Params }
                           origin: contact.sourceMediaId
                             ? (source?.name ?? "Publicação") + " · " + contact.sourceMediaId
                             : source ? "Campanha " + source.name : null,
+                          directOrigin: [
+                            contact.inboundAdId ? "Anúncio " + contact.inboundAdId : null,
+                            contact.inboundRef ? "Link " + contact.inboundRef : null,
+                          ].filter(Boolean).join(" · ") || null,
                           postUrl: canLinkPost ? safeInstagramPost(source?.postUrl) : null,
                           windowClosesAt: window.open ? window.closesAt?.toISOString() ?? null : null,
                           followUp: followUp ? { ...followUp, dueAt: followUp.dueAt.toISOString() } : null,

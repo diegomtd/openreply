@@ -455,6 +455,8 @@ model Contact {
   sourceAutomationId String?
   sourceMediaId      String?
   lastInboundMessageAt DateTime?
+  inboundRef           String?
+  inboundAdId          String?
   crmStage            CrmStage?
   crmPaused           Boolean @default(false)
   crmAssigneeId       String?

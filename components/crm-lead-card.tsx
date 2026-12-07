@@ -25,6 +25,7 @@ export type LeadCardData = {
   connected: boolean;
   assigneeId: string | null;
   origin: string | null;
+  directOrigin: string | null;
   postUrl: string | null;
   windowClosesAt: string | null;
   followUp: FollowUp | null;
@@ -107,6 +108,7 @@ export function LeadCard({ lead, members }: {
         <h3 className="break-words font-semibold text-foreground">{lead.label}</h3>
         <p className="text-xs text-muted">@{lead.account}</p>
         {lead.origin && <p className="break-words text-xs text-muted">{lead.origin}</p>}
+        {lead.directOrigin && <p className="break-words text-xs text-muted">{lead.directOrigin}</p>}
       </header>
       <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-sm">
         <Link href={lead.inboxUrl} className="text-accent hover:underline">Abrir Direct</Link>

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { hashPassword } from "../lib/auth/password";
 import { prisma } from "../lib/db/client";
@@ -194,6 +194,38 @@ async function verifyPlatform(ownerEmail: string, ownerPassword: string) {
   assert.ok(!(await dashboard()).includes(title));
   assert.equal(await prisma.platformAuditEvent.count({ where: { actorUserId: operator.id } }), 7);
   console.log("Admin: autorização, auditoria, revogação de sessão e oferta por workspace conferidas.");
+}
+
+async function verifyDirectAttribution() {
+  async function referral(referral: { ref?: string; ad_id?: string }, sender: string) {
+    const body = JSON.stringify({
+      object: "instagram",
+      entry: [{ id: main.account, changes: [{
+        field: "messaging_referral", value: { sender: { id: sender }, referral },
+      }] }],
+    });
+    const secret = process.env.INSTAGRAM_APP_SECRET;
+    assert.ok(secret);
+    const signature = "sha256=" + createHmac("sha256", secret).update(body).digest("hex");
+    const response = await fetch(origin + "/api/webhook", {
+      method: "POST", headers: { "x-hub-signature-256": signature }, body,
+    });
+    assert.equal(response.status, 200);
+  }
+  await referral({ ref: "bio-piloto" }, "referral-test-person");
+  await referral({ ref: "replay-should-not-replace-bio" }, "referral-test-person");
+  await referral({ ad_id: "78901" }, "ad-test-person");
+  const contact = await prisma.contact.findUniqueOrThrow({
+    where: { instagramAccountId_igsid: { instagramAccountId: main.account, igsid: "referral-test-person" } },
+  });
+  assert.equal(contact.inboundRef, "bio-piloto");
+  assert.equal(contact.lastInboundMessageAt, null);
+  const report = await crmSummary(main.workspace);
+  assert.deepEqual(report.origensDirect, [
+    { tipo: "link", id: "bio-piloto", leads: 1 }, { tipo: "anuncio", id: "78901", leads: 1 },
+  ]);
+  assert.deepEqual((await crmSummary(other.workspace)).origensDirect, []);
+  console.log("Direct: origem de link e anúncio conferida por webhook assinado e workspace.");
 }
 
 type ToolReply = {
@@ -417,6 +449,7 @@ async function verify() {
   await verifyBoardPage(email, password);
   await verifyInstagramMcp();
   await verifyPlatform(email, password);
+  await verifyDirectAttribution();
 
   const report = await crmSummary(main.workspace);
   assert.deepEqual(report.publicacoes, [{ idPublicacao: "reel-do-piloto", leads: 1 }]);

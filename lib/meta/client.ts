@@ -785,21 +785,21 @@ export async function subscribeInstagramAccountToWebhooks(
   instagramAccountId: string,
   accessToken: string
 ): Promise<{ success: boolean }> {
-  const response = await fetch(
-    `${instagramGraphBase()}/${instagramAccountId}/subscribed_apps`,
-    {
+  const base = ["comments", "messages"];
+  const update = async (fields: string[]) => handleResponse<{ success: boolean }>(
+    await fetch(`${instagramGraphBase()}/${instagramAccountId}/subscribed_apps`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${accessToken}`,
-      },
-      body: JSON.stringify({
-        subscribed_fields: ["comments", "messages"],
-      }),
-    }
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+      body: JSON.stringify({ subscribed_fields: fields }),
+    })
   );
-
-  return handleResponse(response);
+  try {
+    const extended = await update([...base, "messaging_postbacks", "messaging_referral"]);
+    if (extended.success) return extended;
+  } catch (error) {
+    if (!(error instanceof MetaApiError) || ![10, 100, 200].includes(error.code)) throw error;
+  }
+  return update(base);
 }
 
 export async function debugToken(inputToken: string, accessToken: string) {

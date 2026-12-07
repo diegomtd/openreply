@@ -18,7 +18,10 @@ function leads(workspaceId: string, instagramAccountId?: string): Prisma.Contact
     workspaceId,
     instagramAccount: { workspaceId },
     ...(instagramAccountId ? { instagramAccountId } : {}),
-    OR: [{ lastInboundAt: { not: null } }, { crmStage: { not: null } }],
+    OR: [
+      { lastInboundAt: { not: null } }, { crmStage: { not: null } },
+      { inboundRef: { not: null } }, { inboundAdId: { not: null } },
+    ],
   };
 }
 
@@ -79,7 +82,7 @@ export async function loadCrmBoard(args: CrmBoardScope & {
       select: {
         id: true, igsid: true, username: true, name: true, instagramAccountId: true,
         lastInboundMessageAt: true, crmStage: true, crmPaused: true, crmAssigneeId: true,
-        sourceMediaId: true, optedOut: true,
+        sourceMediaId: true, inboundRef: true, inboundAdId: true, optedOut: true,
         instagramAccount: { select: { username: true, tokenInvalidAt: true } },
         sourceAutomation: { select: { name: true, postId: true, postUrl: true } },
         crmFollowUps: {
@@ -95,7 +98,7 @@ export async function loadCrmBoard(args: CrmBoardScope & {
 
 export async function crmSummary(workspaceId: string) {
   const where = leads(workspaceId);
-  const [stages, followUps, sources] = await Promise.all([
+  const [stages, followUps, sources, links, ads] = await Promise.all([
     prisma.contact.groupBy({ by: ["crmStage"], where, _count: true }),
     prisma.crmFollowUp.groupBy({
       by: ["status"],
@@ -107,6 +110,20 @@ export async function crmSummary(workspaceId: string) {
       where: { ...where, sourceMediaId: { not: null } },
       _count: { sourceMediaId: true },
       orderBy: [{ _count: { sourceMediaId: "desc" } }, { sourceMediaId: "asc" }],
+      take: 10,
+    }),
+    prisma.contact.groupBy({
+      by: ["inboundRef"],
+      where: { ...where, inboundRef: { not: null }, inboundAdId: null },
+      _count: { inboundRef: true },
+      orderBy: [{ _count: { inboundRef: "desc" } }, { inboundRef: "asc" }],
+      take: 10,
+    }),
+    prisma.contact.groupBy({
+      by: ["inboundAdId"],
+      where: { ...where, inboundAdId: { not: null } },
+      _count: { inboundAdId: true },
+      orderBy: [{ _count: { inboundAdId: "desc" } }, { inboundAdId: "asc" }],
       take: 10,
     }),
   ]);
@@ -121,6 +138,10 @@ export async function crmSummary(workspaceId: string) {
       status,
       total: followUps.find((row) => row.status === status)?._count ?? 0,
     })),
+    origensDirect: [
+      ...links.map((row) => ({ tipo: "link", id: row.inboundRef, leads: row._count.inboundRef })),
+      ...ads.map((row) => ({ tipo: "anuncio", id: row.inboundAdId, leads: row._count.inboundAdId })),
+    ],
     publicacoes: sources.map((row) => ({
       idPublicacao: row.sourceMediaId,
       leads: row._count.sourceMediaId,
