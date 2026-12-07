@@ -1,7 +1,15 @@
 import { z } from "zod";
 import type { Prisma } from "@/app/generated/prisma/client";
 import { prisma } from "@/lib/db/client";
-import { CRM_OPEN_FOLLOW_UP, CRM_STAGES, crmWindow, isClosedStage, type CrmStage } from "./policy";
+import {
+  CRM_BOARD_FILTERS,
+  CRM_OPEN_FOLLOW_UP,
+  CRM_STAGES,
+  crmWindow,
+  isClosedStage,
+  type CrmBoardFilter,
+  type CrmStage,
+} from "./policy";
 
 const PAGE_SIZE = 15;
 
@@ -18,13 +26,43 @@ function stageWhere(stage: CrmStage): Prisma.ContactWhereInput {
   return stage === "NEW" ? { OR: [{ crmStage: null }, { crmStage: stage }] } : { crmStage: stage };
 }
 
-export async function loadCrmBoard(args: {
+type CrmBoardScope = {
   workspaceId: string;
   instagramAccountId?: string;
   stage?: CrmStage;
+};
+
+function boardFilters(now: Date) {
+  return {
+    overdue: {
+      crmFollowUps: { some: { status: { in: ["SCHEDULED", "TASK"] }, dueAt: { lte: now } } },
+    },
+    review: { crmFollowUps: { some: { status: "REVIEW" } } },
+    unassigned: {
+      crmAssigneeId: null,
+      OR: [{ crmStage: null }, { crmStage: { in: CRM_STAGES.filter((stage) => !isClosedStage(stage)) } }],
+    },
+  } satisfies Record<CrmBoardFilter, Prisma.ContactWhereInput>;
+}
+
+export async function loadCrmBoardFilterCounts(scope: CrmBoardScope, now: Date) {
+  const conditions = [leads(scope.workspaceId, scope.instagramAccountId)];
+  if (scope.stage) conditions.push(stageWhere(scope.stage));
+  const filters = boardFilters(now);
+
+  return Promise.all(CRM_BOARD_FILTERS.map(async (filter) => ({
+    ...filter,
+    total: await prisma.contact.count({ where: { AND: [...conditions, filters[filter.id]] } }),
+  })));
+}
+
+export async function loadCrmBoard(args: CrmBoardScope & {
+  filter?: CrmBoardFilter;
+  now?: Date;
   page: number;
 }) {
-  const where = leads(args.workspaceId, args.instagramAccountId);
+  const scope = leads(args.workspaceId, args.instagramAccountId);
+  const where = args.filter ? { AND: [scope, boardFilters(args.now ?? new Date())[args.filter]] } : scope;
   const grouped = await prisma.contact.groupBy({ by: ["crmStage"], where, _count: true });
   const stages = args.stage ? [args.stage] : CRM_STAGES;
   return Promise.all(stages.map(async (stage) => {

@@ -14,6 +14,13 @@ export const CRM_LABELS: Record<CrmStage, string> = {
 
 export const CRM_OPEN_FOLLOW_UP = ["SCHEDULED", "SENDING", "TASK", "REVIEW"] as const;
 
+export const CRM_BOARD_FILTERS = [
+  { id: "overdue", label: "Retornos vencidos" },
+  { id: "review", label: "Envios em revisão" },
+  { id: "unassigned", label: "Sem responsável" },
+] as const;
+export type CrmBoardFilter = (typeof CRM_BOARD_FILTERS)[number]["id"];
+
 type ContactState = {
   crmStage: CrmStage | null;
   crmPaused: boolean;
