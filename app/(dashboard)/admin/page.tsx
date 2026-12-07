@@ -120,7 +120,7 @@ export default async function PlatformAdminPage({
     }),
     prisma.webhookEvent.count({ where: { ...workspaceScope, status: "FAILED", createdAt: { gte: pastDay } } }),
     prisma.operationalEvent.findMany({
-      where: { ...workspaceScope, level: { in: ["WARN", "ERROR"] }, createdAt: { gte: pastDay } },
+      where: { ...workspaceScope, level: { in: ["WARNING", "ERROR"] }, createdAt: { gte: pastDay } },
       orderBy: { createdAt: "desc" }, take: 20,
       select: { id: true, source: true, level: true, createdAt: true, resolvedAt: true, workspace: { select: { name: true } } },
     }),
