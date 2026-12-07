@@ -134,7 +134,9 @@ export async function handleCrmMcp(request: Request, config: McpConfig): Promise
   const reply = (result: object) => Response.json({
     jsonrpc: "2.0", id,
     result: modern ? {
-      resultType: "complete", ...result, _meta: { "io.modelcontextprotocol/serverInfo": SERVER },
+      resultType: "complete", ...result, _meta: {
+        ...record(record(result)?._meta), "io.modelcontextprotocol/serverInfo": SERVER,
+      },
     } : result,
   }, { headers });
 
@@ -192,13 +194,11 @@ export async function handleCrmMcp(request: Request, config: McpConfig): Promise
 
   try {
     const result = await config.summarize(workspaceId);
-    const structured = record(result);
-    const withLink = structured && config.origin?.startsWith("https://")
-      ? { ...structured, urlCrm: new URL("/crm", config.origin).href }
-      : result;
+    const urlCrm = config.origin?.startsWith("https://") ? new URL("/crm", config.origin).href : null;
     return reply({
       content: [{ type: "text", text: JSON.stringify(result) }],
-      structuredContent: withLink,
+      structuredContent: result,
+      ...(urlCrm ? { _meta: { urlCrm } } : {}),
     });
   } catch {
     return reply({

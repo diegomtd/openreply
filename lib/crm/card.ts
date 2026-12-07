@@ -86,9 +86,9 @@ export const crmCardHtml = String.raw`<!doctype html>
     }
   });
 
-  function show(result) {
+  function show(result, metadata) {
     if (!result || !Array.isArray(result.etapas)) return;
-    data = result;
+    data = { ...result, urlCrm: metadata?.urlCrm };
     paint();
   }
 
@@ -103,10 +103,12 @@ export const crmCardHtml = String.raw`<!doctype html>
         post("ui/notifications/size-changed", { height: Math.ceil(document.body.getBoundingClientRect().height) });
       }).observe(document.body);
     }
-    if (message.method === "ui/notifications/tool-result") show(message.params?.structuredContent);
+    if (message.method === "ui/notifications/tool-result") show(message.params?.structuredContent, message.params?._meta);
   });
-  window.addEventListener("openai:set_globals", (event) => show(event.detail?.globals?.toolOutput));
-  show(window.openai?.toolOutput);
+  window.addEventListener("openai:set_globals", (event) => {
+    show(event.detail?.globals?.toolOutput, event.detail?.globals?.toolResponseMetadata);
+  });
+  show(window.openai?.toolOutput, window.openai?.toolResponseMetadata);
   post("ui/initialize", {
     protocolVersion: "2026-01-26",
     appInfo: { name: "Anzol CRM", version: "1.0.0" },
