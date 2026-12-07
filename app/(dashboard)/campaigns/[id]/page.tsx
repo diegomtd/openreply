@@ -23,6 +23,7 @@ interface Campaign {
   keywords: string[];
   matchAnyWord: boolean;
   dmTriggerEnabled: boolean;
+  liveCommentTriggerEnabled: boolean;
   storyReplyTriggerEnabled: boolean;
   storyMentionTriggerEnabled: boolean;
   dmMessage: string;
@@ -255,6 +256,10 @@ export default function CampaignDetailPage() {
 
         <Summary title="E o comentário tiver">
           <FieldBox>{matchText}</FieldBox>
+          {campaign.liveCommentTriggerEnabled && (
+                <p className="text-sm text-muted">Live · comentários respondidos no Direct</p>
+              )}
+
           {campaign.dmTriggerEnabled && (
             <p className="text-xs text-muted">
               Responde também quando mandarem{" "}

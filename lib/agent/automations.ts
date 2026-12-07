@@ -64,6 +64,7 @@ export const createBody = z
     stopOnReply: z.boolean().optional().default(true),
     /** Também dispara quando a pessoa manda a palavra-chave no direct (estilo ManyChat). */
     dmTrigger: z.boolean().optional().default(false),
+    liveCommentTrigger: z.boolean().optional().default(false),
     storyReplyTrigger: z.boolean().optional().default(false),
     storyMentionTrigger: z.boolean().optional().default(false),
   })
@@ -71,9 +72,9 @@ export const createBody = z
     message: "extraLinks precisa de linkUrl (o primeiro botão).",
   })
   .refine((d) => !(d.postId && d.pendingNextReel) && (
-    d.postId || d.pendingNextReel || d.dmTrigger || d.storyReplyTrigger || d.storyMentionTrigger
+    d.postId || d.pendingNextReel || d.dmTrigger || d.liveCommentTrigger || d.storyReplyTrigger || d.storyMentionTrigger
   ), {
-    message: "Escolha um post, o próximo Reel, um gatilho de Direct ou um gatilho de Story.",
+    message: "Escolha um post, o próximo Reel, um gatilho de Direct, Live ou story.",
   })
   .refine((d) => !d.openingDmMessage === !d.openingDmButtonLabel, {
     message: "openingDmMessage e openingDmButtonLabel vão juntos.",
@@ -216,6 +217,7 @@ export async function createAutomation(account: InstagramAccount, body: unknown)
       sendFrequency: d.sendFrequency,
       stopOnReply: d.stopOnReply,
       dmTriggerEnabled: d.dmTrigger,
+      liveCommentTriggerEnabled: d.liveCommentTrigger,
       storyReplyTriggerEnabled: d.storyReplyTrigger,
       storyMentionTriggerEnabled: d.storyMentionTrigger,
       ...(d.steps.length
@@ -271,6 +273,7 @@ export const editFunnelBody = z.strictObject({
   openingDmButtonLabel: z.string().trim().min(1).max(20).nullable().optional(),
   steps: sequenceSteps.optional(),
   stopOnReply: z.boolean().optional(),
+  liveCommentTriggerEnabled: z.boolean().optional(),
 });
 
 const funnelFields = {
@@ -279,7 +282,9 @@ const funnelFields = {
   isActive: true,
   postId: true,
   pendingNextReel: true,
+  matchAnyPost: true,
   dmTriggerEnabled: true,
+  liveCommentTriggerEnabled: true,
   storyReplyTriggerEnabled: true,
   storyMentionTriggerEnabled: true,
   keywords: true,
@@ -321,6 +326,10 @@ export async function updateAutomationFunnel(
   if (!current) return fail(404, "Campanha não encontrada.");
   const { steps, ...config } = parsed.data;
   const updated = { ...current, ...config };
+  if (config.liveCommentTriggerEnabled === false && !updated.postId && !updated.pendingNextReel &&
+      !updated.matchAnyPost && !updated.dmTriggerEnabled && !updated.storyReplyTriggerEnabled && !updated.storyMentionTriggerEnabled) {
+    return fail(400, "A campanha precisa de pelo menos um gatilho.");
+  }
   const openingChanged = config.openingDmMessage !== undefined || config.openingDmButtonLabel !== undefined;
   if (openingChanged && Boolean(updated.openingDmMessage) !== Boolean(updated.openingDmButtonLabel)) {
     return fail(400, "A DM de abertura precisa de mensagem e rótulo do botão.");

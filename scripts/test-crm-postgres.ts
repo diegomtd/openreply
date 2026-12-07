@@ -329,6 +329,7 @@ async function verifyInstagramMcp() {
   await denied("instagram_boas_vindas_consultar", { conta: other.account }, /perfil indisponível/i);
 
   const draft = {
+    liveCommentTrigger: true,
     name: "Material fictício de homologação",
     postId: "post-de-teste-sem-conta-real",
     keywords: ["GUIA"],
@@ -359,8 +360,9 @@ async function verifyInstagramMcp() {
     funil: { steps: steps.map(({ message, delayMinutes, condition }) => ({ message, delayMinutes, condition })) },
   });
   const { automation } = await call<{
-    automation: { requireFollow: boolean; stopOnReply: boolean; steps: typeof steps };
+    automation: { liveCommentTriggerEnabled: boolean; requireFollow: boolean; stopOnReply: boolean; steps: typeof steps };
   }>("instagram_consultar", { conta: main.account, recurso: "automations", id: campaignId });
+  assert.equal(automation.liveCommentTriggerEnabled, true);
   assert.equal(automation.requireFollow, true);
   assert.equal(automation.stopOnReply, true);
   assert.deepEqual(automation.steps, steps);

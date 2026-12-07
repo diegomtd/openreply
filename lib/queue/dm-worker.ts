@@ -222,13 +222,15 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
     commenterId,
     commenterName,
     mediaId,
+    fromLive = false,
   } = job.data;
   const requeueAttempt = job.data.requeueAttempt ?? 0;
 
   const automations = await prisma.automation.findMany({
     where: {
-      // Match campaigns bound to this specific post, plus any-post campaigns.
-      OR: [{ postId: mediaId }, { matchAnyPost: true }],
+      ...(fromLive
+        ? { liveCommentTriggerEnabled: true }
+        : { OR: [{ postId: mediaId }, { matchAnyPost: true }] }),
       isActive: true,
       instagramAccount: {
         instagramId: instagramAccountId,
@@ -293,12 +295,13 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
     const alreadyDmd = existingLog?.status === "SENT";
     const alreadyPublicReplied = Boolean(existingLog?.publicReplySentAt);
     const needsDm = !alreadyDmd;
+    const publicReplyEnabled = automation.publicReplyEnabled && !fromLive;
 
     // Skip only when there is genuinely nothing left to do. A comment whose DM
     // already sent but whose public reply never posted (e.g. it hit a rate
     // limit) must still come back so the public reply can be retried.
     if (existingLog?.status === "SKIPPED_PLAN_LIMIT") continue;
-    if (alreadyDmd && (alreadyPublicReplied || !automation.publicReplyEnabled)) {
+    if (alreadyDmd && (alreadyPublicReplied || !publicReplyEnabled)) {
       continue;
     }
 
@@ -403,7 +406,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
           ? [automation.publicReplyMessage]
           : [];
     if (
-      automation.publicReplyEnabled &&
+      publicReplyEnabled &&
       replyPool.length > 0 &&
       !existingLog?.publicReplySentAt
     ) {
@@ -580,7 +583,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
         usage.periodStart
       );
 
-      if (rateLimit.shouldSkip) {
+      if (rateLimit.shouldSkip || fromLive) {
         await prisma.dmLog.update({
           where: {
             automationId_commentId: {

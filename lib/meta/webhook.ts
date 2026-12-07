@@ -39,6 +39,7 @@ export interface WebhookCommentEvent {
   commenterId: string;
   commenterName?: string;
   mediaId: string;
+  fromLive?: boolean;
 }
 
 type Referral = { ref?: string; ad_id?: string };
@@ -138,7 +139,7 @@ export function parseCommentEvents(payload: WebhookPayload): WebhookCommentEvent
 
   for (const entry of payload.entry ?? []) {
     for (const change of entry.changes ?? []) {
-      if (change.field !== "comments") continue;
+      if (change.field !== "comments" && change.field !== "live_comments") continue;
 
       const value = change.value;
       const commentId = value?.id ?? value?.comment_id;
@@ -163,6 +164,7 @@ export function parseCommentEvents(payload: WebhookPayload): WebhookCommentEvent
         commenterId,
         commenterName: value.from?.username,
         mediaId,
+        ...(change.field === "live_comments" ? { fromLive: true } : {}),
       });
     }
   }

@@ -817,6 +817,12 @@ export async function subscribeInstagramAccountToWebhooks(
     })
   );
   try {
+    const full = await update([...base, "messaging_postbacks", "messaging_referral", "live_comments"]);
+    if (full.success) return full;
+  } catch (error) {
+    if (!(error instanceof MetaApiError) || ![10, 100, 200].includes(error.code)) throw error;
+  }
+  try {
     const extended = await update([...base, "messaging_postbacks", "messaging_referral"]);
     if (extended.success) return extended;
   } catch (error) {

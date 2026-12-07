@@ -557,3 +557,15 @@ it("preserva o payload de uma resposta rápida enviada pelo webhook do Instagram
     senderId: "person", trigger: "DM", quickReply: "anzol_welcome:1", sentAtMs: 157,
   }]);
 });
+
+
+it("distingue comentário de live de comentário em publicação", () => {
+  const events = parseCommentEvents({
+    object: "instagram",
+    entry: [{ id: "profile", time: 1, changes: [
+      { field: "live_comments", value: { id: "live-comment", media: { id: "live" }, from: { id: "person" } } },
+      { field: "comments", value: { id: "feed-comment", media: { id: "feed" }, from: { id: "person" } } },
+    ] }],
+  });
+  expect(events.map(({ fromLive }) => fromLive)).toEqual([true, undefined]);
+});

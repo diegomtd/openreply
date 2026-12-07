@@ -219,6 +219,7 @@ model Automation {
   // keywords above. Independent of the post trigger — a DM has no media, so
   // postId / matchAnyPost do not apply to it.
   dmTriggerEnabled           Boolean       @default(false)
+  liveCommentTriggerEnabled  Boolean       @default(false)
   /// Fire on a reply to one of the account's stories whose text matches the
   /// keywords. A story reply arrives through the same webhook as a DM, so
   /// without this it was indistinguishable from one.

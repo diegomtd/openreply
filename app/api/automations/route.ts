@@ -28,6 +28,7 @@ const createAutomationSchema = z
     keywords: z.array(z.string().min(1).max(50)).max(10).optional().default([]),
     matchAnyWord: z.boolean().optional().default(false),
     dmTriggerEnabled: z.boolean().optional().default(false),
+    liveCommentTriggerEnabled: z.boolean().optional().default(false),
     storyReplyTriggerEnabled: z.boolean().optional().default(false),
     storyMentionTriggerEnabled: z.boolean().optional().default(false),
     dmMessage: z.string().min(1).max(1000),
@@ -97,12 +98,13 @@ const createAutomationSchema = z
       d.matchAnyPost ||
       d.pendingNextReel ||
       Boolean(d.postId) ||
+      d.liveCommentTriggerEnabled ||
       d.dmTriggerEnabled ||
       d.storyReplyTriggerEnabled ||
       d.storyMentionTriggerEnabled,
     {
       message:
-        "Escolha um post/reel, ou ligue um gatilho de DM, resposta de story ou menção",
+        "Escolha um post, uma live ou um gatilho de Direct ou story.",
       path: ["postId"],
     }
   )
@@ -147,6 +149,7 @@ const updateAutomationSchema = z.object({
   keywords: z.array(z.string().min(1).max(50)).max(10).optional(),
   matchAnyWord: z.boolean().optional(),
   dmTriggerEnabled: z.boolean().optional(),
+  liveCommentTriggerEnabled: z.boolean().optional(),
   storyReplyTriggerEnabled: z.boolean().optional(),
   storyMentionTriggerEnabled: z.boolean().optional(),
   dmMessage: z.string().min(1).max(1000).optional(),
@@ -511,6 +514,7 @@ export async function POST(request: NextRequest) {
       keywords: matchAnyWord ? [] : parsed.data.keywords,
       matchAnyWord,
       dmTriggerEnabled: parsed.data.dmTriggerEnabled,
+      liveCommentTriggerEnabled: parsed.data.liveCommentTriggerEnabled,
       storyReplyTriggerEnabled: parsed.data.storyReplyTriggerEnabled,
       storyMentionTriggerEnabled: parsed.data.storyMentionTriggerEnabled,
       dmMessage: parsed.data.dmMessage,
@@ -646,7 +650,7 @@ export async function PATCH(request: NextRequest) {
         postId: existing.postId,
         matchAnyPost: existing.matchAnyPost,
         pendingNextReel: existing.pendingNextReel,
-        dmTriggerEnabled: existing.dmTriggerEnabled,
+        dmTriggerEnabled: existing.dmTriggerEnabled || existing.liveCommentTriggerEnabled,
         storyReplyTriggerEnabled: existing.storyReplyTriggerEnabled,
         storyMentionTriggerEnabled: existing.storyMentionTriggerEnabled,
       },
@@ -654,7 +658,8 @@ export async function PATCH(request: NextRequest) {
         postId: automationData.postId,
         matchAnyPost: automationData.matchAnyPost,
         pendingNextReel: automationData.pendingNextReel,
-        dmTriggerEnabled: automationData.dmTriggerEnabled,
+        dmTriggerEnabled: (automationData.dmTriggerEnabled ?? existing.dmTriggerEnabled)
+          || (automationData.liveCommentTriggerEnabled ?? existing.liveCommentTriggerEnabled),
         storyReplyTriggerEnabled: automationData.storyReplyTriggerEnabled,
         storyMentionTriggerEnabled: automationData.storyMentionTriggerEnabled,
       }

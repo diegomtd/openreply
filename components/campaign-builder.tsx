@@ -41,6 +41,7 @@ interface LoadedCampaign {
   keywords: string[];
   matchAnyWord: boolean;
   dmTriggerEnabled: boolean;
+  liveCommentTriggerEnabled: boolean;
   storyReplyTriggerEnabled: boolean;
   storyMentionTriggerEnabled: boolean;
   dmMessage: string;
@@ -196,6 +197,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
   const [matchMode, setMatchMode] = useState<MatchMode>("specific");
   const [keywordText, setKeywordText] = useState("");
   const [dmTriggerEnabled, setDmTriggerEnabled] = useState(false);
+  const [liveCommentTriggerEnabled, setLiveCommentTriggerEnabled] = useState(false);
   const [storyReplyTriggerEnabled, setStoryReplyTriggerEnabled] =
     useState(false);
   const [storyMentionTriggerEnabled, setStoryMentionTriggerEnabled] =
@@ -328,6 +330,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
         setMatchMode(c.matchAnyWord ? "any" : "specific");
         setKeywordText(c.keywords.join(", "));
         setDmTriggerEnabled(c.dmTriggerEnabled ?? false);
+        setLiveCommentTriggerEnabled(c.liveCommentTriggerEnabled ?? false);
         setStoryReplyTriggerEnabled(c.storyReplyTriggerEnabled ?? false);
         setStoryMentionTriggerEnabled(c.storyMentionTriggerEnabled ?? false);
         setPublicReplyEnabled(c.publicReplyEnabled);
@@ -517,10 +520,10 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
     // Um gatilho de mensagem (DM, resposta ou menção de story) já basta: nesse
     // caso não existe post para escolher.
     const hasMessageTrigger =
-      dmTriggerEnabled || storyReplyTriggerEnabled || storyMentionTriggerEnabled;
+      dmTriggerEnabled || liveCommentTriggerEnabled || storyReplyTriggerEnabled || storyMentionTriggerEnabled;
     if (triggerScope === "specific" && !postId && !hasMessageTrigger)
       return setError(
-        "Escolha o post ou reel que dispara a automação, ou ligue um gatilho de DM ou story."
+        "Escolha um post, uma live ou um gatilho de Direct ou story."
       );
     if (matchMode === "specific" && keywords.length === 0)
       return setError("Adicione pelo menos uma palavra-chave, ou mude para qualquer palavra.");
@@ -544,6 +547,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
       matchAnyWord: matchMode === "any",
       keywords: matchMode === "any" ? [] : keywords,
       dmTriggerEnabled,
+      liveCommentTriggerEnabled,
       storyReplyTriggerEnabled,
       storyMentionTriggerEnabled,
       dmMessage,
@@ -952,6 +956,13 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
               menção recebe a mensagem. Bom para agradecer quem te marca.
             </p>
           )}
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2.5">
+            <div>
+              <span className="text-sm text-foreground">Responder comentários da live no Direct</span>
+              {liveCommentTriggerEnabled && <p className="text-xs text-muted">A primeira mensagem depende de a transmissão estar no ar.</p>}
+            </div>
+            <Toggle on={liveCommentTriggerEnabled} onToggle={() => setLiveCommentTriggerEnabled(!liveCommentTriggerEnabled)} />
+          </div>
           <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2.5">
             <span className="text-sm text-foreground">
               responder o comentário publicamente no post
