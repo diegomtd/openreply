@@ -542,3 +542,18 @@ describe("parseReadEvents", () => {
     expect(parseReadEvents(payload)).toHaveLength(0);
   });
 });
+
+
+it("preserva o payload de uma resposta rápida enviada pelo webhook do Instagram", () => {
+  const events = parseMessageEvents({
+    object: "instagram",
+    entry: [{ id: "profile", time: 157, messaging: [{
+      timestamp: 157, sender: { id: "person" },
+      message: { mid: "option", quick_reply: { payload: "anzol_welcome:1" } },
+    }] }],
+  });
+  expect(events).toEqual([{
+    instagramAccountId: "profile", messageId: "option", messageText: "",
+    senderId: "person", trigger: "DM", quickReply: "anzol_welcome:1", sentAtMs: 157,
+  }]);
+});

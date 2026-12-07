@@ -82,7 +82,7 @@ export async function loadCrmBoard(args: CrmBoardScope & {
       select: {
         id: true, igsid: true, username: true, name: true, instagramAccountId: true,
         lastInboundMessageAt: true, crmStage: true, crmPaused: true, crmAssigneeId: true,
-        sourceMediaId: true, inboundRef: true, inboundAdId: true, optedOut: true,
+        sourceMediaId: true, inboundRef: true, inboundAdId: true, welcomeSelection: true, optedOut: true,
         instagramAccount: { select: { username: true, tokenInvalidAt: true } },
         sourceAutomation: { select: { name: true, postId: true, postUrl: true } },
         crmFollowUps: {

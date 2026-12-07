@@ -78,6 +78,7 @@ interface WebhookEntry {
       is_echo?: boolean;
       is_deleted?: boolean;
       is_unsupported?: boolean;
+      quick_reply?: { payload?: string };
       referral?: Referral;
       // Uma resposta a story vem como mensagem normal, com o story respondido
       // aqui. É o único jeito de distinguir de um DM comum.
@@ -104,6 +105,7 @@ export interface WebhookMessageEvent {
   senderId: string;
   trigger: MessageTrigger;
   sentAtMs?: number;
+  quickReply?: string;
   /** Id do story respondido ou mencionado, quando a Meta informa. */
   storyId?: string;
 }
@@ -234,6 +236,9 @@ export function parseMessageEvents(
       }
 
       const text = message.text?.trim();
+      const quickReply = typeof message.quick_reply?.payload === "string"
+        ? message.quick_reply.payload.slice(0, 1000)
+        : undefined;
       const messageId = message.mid;
       const senderId = messaging.sender?.id;
       const accountId = entry.id ?? messaging.recipient?.id;
@@ -249,7 +254,7 @@ export function parseMessageEvents(
 
       // A story mention has no text; everything else without text is noise
       // (a sticker, an unsupported attachment) and cannot match a keyword.
-      if (!text && !isStoryMention) continue;
+      if (!text && !isStoryMention && !quickReply) continue;
 
       const trigger: MessageTrigger = isStoryMention
         ? "STORY_MENTION"
@@ -261,6 +266,7 @@ export function parseMessageEvents(
         instagramAccountId: accountId,
         messageId,
         messageText: text ?? "",
+        ...(quickReply ? { quickReply } : {}),
         senderId,
         trigger,
         ...(typeof messaging.timestamp === "number" ? { sentAtMs: messaging.timestamp } : {}),

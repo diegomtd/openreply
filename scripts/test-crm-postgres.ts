@@ -312,6 +312,14 @@ async function verifyInstagramMcp() {
   assert.ok(accounts.some(({ id }) => id === main.account));
   assert.ok(accounts.every(({ id }) => id !== other.account));
 
+  const menu = { enabled: false, message: "Como posso ajudar?", choices: [
+    { label: "Catálogo", response: "Confira o catálogo de teste.", tag: "catalogo" },
+  ] };
+  await call("instagram_boas_vindas_configurar", { conta: main.account, fluxo: menu });
+  const saved = await call<{ flow: typeof menu }>("instagram_boas_vindas_consultar", { conta: main.account });
+  assert.deepEqual(saved.flow, menu);
+  await denied("instagram_boas_vindas_consultar", { conta: other.account }, /perfil indisponível/i);
+
   const draft = {
     name: "Material fictício de homologação",
     postId: "post-de-teste-sem-conta-real",

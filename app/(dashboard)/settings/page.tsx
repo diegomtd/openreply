@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useState } from "react";
 import type { AccountOption } from "@/components/account-select";
 import { InstagramConnectNotice } from "@/components/instagram-connect-notice";
+import { InstagramWelcomeSettings } from "@/components/instagram-welcome-settings";
 import AparenciaForm from "@/components/aparencia-form";
 import { Avatar } from "@/components/top-bar";
 
@@ -394,6 +395,14 @@ export default function SettingsPage() {
         </div>
       </section>
 
+      {canManageMembers && accounts.length > 0 && (
+        <section className="panel space-y-3 p-4 sm:p-6">
+          <h2 className="text-base font-semibold">Boas-vindas e links do Direct</h2>
+          {accounts.map((account) => (
+            <InstagramWelcomeSettings key={account.id} accountId={account.id} username={account.username} />
+          ))}
+        </section>
+      )}
       <AparenciaForm podeEditar={canManageMembers} />
 
       <section className="panel p-4 sm:p-6">

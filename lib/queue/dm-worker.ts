@@ -47,6 +47,8 @@ import {
 import { recordWorkerAlert } from "@/lib/ops/worker-health";
 import { isWindowOpen } from "@/lib/broadcast/window";
 import { getInboundMessageTime } from "@/lib/crm/policy";
+import { WELCOME_REPLY_PREFIX } from "@/lib/instagram/welcome";
+import { answerWelcomeChoice, sendWelcomeMenu } from "@/lib/instagram/welcome-worker";
 import { decideSequenceStep, hasVerifiedConversationWindow } from "@/lib/funnels/sequence";
 import { isTokenDead, markTokenInvalid } from "@/lib/meta/account-health";
 import {
@@ -1318,6 +1320,13 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
     });
   }
 
+  const firstDirect = trigger === "DM" && inboundAt && !job.data.quickReply
+    ? (await prisma.contact.updateMany({
+        where: { id: contact.id, OR: [{ firstDirectMessageId: null }, { firstDirectMessageId: messageId }] },
+        data: { firstDirectMessageId: messageId },
+      })).count > 0
+    : false;
+
   // A stop word never gets an automated answer — it silences every automation
   // for this person instead. Checked before any campaign matching so an opt-out
   // can never itself trigger a reply. A story mention carries no text, so there
@@ -1334,6 +1343,17 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
       console.log(
         `[DM Worker] Contact ${senderId} opted out of automations via message`
       );
+    }
+    return;
+  }
+
+  const welcomeInput = inboundAt ? {
+    accountId: account.id, workspaceId: account.workspaceId,
+    contactId: contact.id, senderId, inboundAt,
+  } : null;
+  if (job.data.quickReply?.startsWith(WELCOME_REPLY_PREFIX)) {
+    if (welcomeInput) {
+      await answerWelcomeChoice({ ...welcomeInput, payload: job.data.quickReply });
     }
     return;
   }
@@ -1396,6 +1416,7 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
   // comment is scoped to its post, so ONCE_PER_POST means once per story. Falls
   // back to the DM scope when Instagram does not name the story.
   const scopeKey = storyId ? `story:${storyId}` : DM_SCOPE;
+  let matchedCampaign = false;
 
   for (const automation of automations) {
     // A story mention has no text at all, so keywords cannot apply — every
@@ -1410,6 +1431,7 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
           );
 
     if (!matchResult.matched) continue;
+    matchedCampaign = true;
 
     const logKey = {
       automationId_commentId: {
@@ -1588,6 +1610,9 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
       });
       throw error;
     }
+  }
+  if (firstDirect && welcomeInput && !matchedCampaign) {
+    await sendWelcomeMenu({ ...welcomeInput, messageId });
   }
 }
 

@@ -171,6 +171,7 @@ export async function POST(request: NextRequest) {
           trigger: event.trigger,
           ...(event.sentAtMs !== undefined ? { sentAtMs: event.sentAtMs } : {}),
           ...(event.storyId ? { storyId: event.storyId } : {}),
+          ...(event.quickReply ? { quickReply: event.quickReply } : {}),
         },
         {
           // Message ids can contain characters BullMQ rejects in a job id (":"

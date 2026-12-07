@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { welcomeFlowSchema } from "@/lib/instagram/welcome";
+import { getWelcomeConfiguration, setWelcomeConfiguration } from "@/lib/instagram/welcome-config";
 import { createBody, editFunnelBody } from "@/lib/agent/automations";
 import { handleAgentRequest, type AgentResponse } from "@/lib/agent/router";
 import type { McpOperation } from "@/lib/crm/mcp";
@@ -65,6 +67,20 @@ export const instagramMcpOperations = [
     }), true, (workspaceId, args) => agent(
       workspaceId, ["accounts", args.conta, args.recurso, ...(args.id ? [args.id] : [])], { query: args.filtros }
     )),
+  operation("instagram_boas_vindas_consultar", "Consulta a configuração de boas-vindas ao primeiro Direct.",
+    z.strictObject(account), true, async (workspaceId, args) => {
+      const result = await getWelcomeConfiguration(workspaceId, args.conta);
+      return result ? ok(result) : { status: 404, body: { error: "Perfil indisponível." } };
+    }),
+  operation("instagram_boas_vindas_configurar", "Salva as boas-vindas do primeiro Direct, com uma a três opções, respostas e etiquetas. Ative somente quando o usuário solicitar.",
+    z.strictObject({ ...account, fluxo: welcomeFlowSchema }), false, async (workspaceId, args) => {
+      if (args.fluxo.enabled && process.env.OPENREPLY_AGENT_CAN_ACTIVATE !== "1") {
+        return { status: 403, body: { error: "A ativação pelo MCP está desabilitada." } };
+      }
+      const current = await getWelcomeConfiguration(workspaceId, args.conta);
+      const saved = current && await setWelcomeConfiguration(workspaceId, current.id, args.fluxo, "MCP");
+      return saved ? ok({ flow: args.fluxo }) : { status: 404, body: { error: "Perfil indisponível." } };
+    }),
   operation("instagram_logs", "Consulta envios, falhas e pendências das campanhas.",
     z.strictObject({ desde: z.iso.datetime().optional(), limite: z.number().int().min(1).max(500).optional() }),
     true, (workspaceId, args) => {

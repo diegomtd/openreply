@@ -149,6 +149,7 @@ export default async function CrmPage({ searchParams }: { searchParams: Params }
                             contact.inboundAdId ? "Anúncio " + contact.inboundAdId : null,
                             contact.inboundRef ? "Link " + contact.inboundRef : null,
                           ].filter(Boolean).join(" · ") || null,
+                          welcomeSelection: contact.welcomeSelection,
                           postUrl: canLinkPost ? safeInstagramPost(source?.postUrl) : null,
                           windowClosesAt: window.open ? window.closesAt?.toISOString() ?? null : null,
                           followUp: followUp ? { ...followUp, dueAt: followUp.dueAt.toISOString() } : null,

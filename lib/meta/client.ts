@@ -266,6 +266,29 @@ export async function sendDirectMessageWithButton(
   return handleResponse(response);
 }
 
+/** Send one Instagram message with a menu of text quick replies. */
+export async function sendDirectMessageWithChoices(
+  accessToken: string,
+  instagramAccountId: string,
+  userId: string,
+  text: string,
+  choices: ReadonlyArray<{ title: string; payload: string }>
+): Promise<{ recipient_id: string; message_id: string }> {
+  const response = await fetch(instagramGraphBase() + "/" + instagramAccountId + "/messages", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + accessToken },
+    body: JSON.stringify({
+      recipient: { id: userId },
+      message: {
+        text,
+        quick_replies: choices.map((choice) => ({ content_type: "text", ...choice })),
+      },
+    }),
+    signal: AbortSignal.timeout(12_000),
+  });
+  return handleResponse(response);
+}
+
 /**
  * Check whether a user (by their IGSID) follows the business account, via the
  * Instagram Messaging profile API. Available for users in an active
