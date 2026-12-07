@@ -324,8 +324,8 @@ async function verifyInstagramMcp() {
     { label: "Catálogo", response: "Confira o catálogo de teste.", tag: "catalogo" },
   ] };
   await call("instagram_boas_vindas_configurar", { conta: main.account, fluxo: menu });
-  const saved = await call<{ flow: typeof menu }>("instagram_boas_vindas_consultar", { conta: main.account });
-  assert.deepEqual(saved.flow, menu);
+  const savedMenu = await call<{ flow: typeof menu }>("instagram_boas_vindas_consultar", { conta: main.account });
+  assert.deepEqual(savedMenu.flow, menu);
   await denied("instagram_boas_vindas_consultar", { conta: other.account }, /perfil indisponível/i);
 
   const draft = {
