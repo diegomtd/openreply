@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { InstagramAccount } from "@/app/generated/prisma/client";
 import { prisma } from "@/lib/db/client";
 import { windowState } from "@/lib/broadcast/window";
+import { crmWindow } from "@/lib/crm/policy";
 import {
   getAllUserMedia,
   getBusinessDiscovery,
@@ -54,6 +55,7 @@ export type AgentRequest = {
   query: URLSearchParams;
   body: unknown;
   workspaceId?: string;
+  useVerifiedWindow?: boolean;
 };
 
 export type AgentResponse = { status: number; body: unknown };
@@ -278,14 +280,23 @@ async function listRecentComments(account: InstagramAccount, token: string, quer
   });
 }
 
-async function listConversations(account: InstagramAccount, token: string) {
+function conversationWindow(
+  contact: { lastInboundAt: Date | null; lastInboundMessageAt: Date | null } | null | undefined,
+  useVerifiedWindow: boolean
+) {
+  return useVerifiedWindow
+    ? crmWindow(contact?.lastInboundMessageAt ?? null, new Date())
+    : windowState(contact?.lastInboundAt);
+}
+
+async function listConversations(account: InstagramAccount, token: string, useVerifiedWindow: boolean) {
   const raw = await getConversations(token, account.instagramId);
   const igsids = raw
     .map((c) => c.participants?.data?.find((p) => p.id !== account.instagramId)?.id)
     .filter((id): id is string => Boolean(id));
   const contacts = await prisma.contact.findMany({
     where: { instagramAccountId: account.id, igsid: { in: igsids } },
-    select: { igsid: true, lastInboundAt: true, optedOut: true, tags: true },
+    select: { igsid: true, lastInboundAt: true, lastInboundMessageAt: true, optedOut: true, tags: true },
   });
   const byIgsid = new Map(contacts.map((c) => [c.igsid, c]));
 
@@ -295,7 +306,7 @@ async function listConversations(account: InstagramAccount, token: string) {
       const other = c.participants?.data?.find((p) => p.id !== account.instagramId) ?? null;
       const contact = other ? byIgsid.get(other.id) : undefined;
       const last = c.messages?.data?.[0] ?? null;
-      const win = windowState(contact?.lastInboundAt);
+      const win = conversationWindow(contact, useVerifiedWindow);
       return {
         id: c.id,
         contact: other ? { id: other.id, username: other.username ?? null } : null,
@@ -332,7 +343,7 @@ async function getThread(account: InstagramAccount, token: string, conversationI
   });
 }
 
-async function sendDm(account: InstagramAccount, token: string, body: unknown) {
+async function sendDm(account: InstagramAccount, body: unknown, useVerifiedWindow: boolean) {
   const parsed = dmBody.safeParse(body);
   if (!parsed.success) return fail(400, "Body must be { recipientId, text }.");
   const { recipientId, text } = parsed.data;
@@ -341,10 +352,10 @@ async function sendDm(account: InstagramAccount, token: string, body: unknown) {
     where: {
       instagramAccountId_igsid: { instagramAccountId: account.id, igsid: recipientId },
     },
-    select: { lastInboundAt: true, optedOut: true },
+    select: { lastInboundAt: true, lastInboundMessageAt: true, optedOut: true },
   });
   if (contact?.optedOut) return fail(409, "Contact opted out. Not sending.");
-  const win = windowState(contact?.lastInboundAt);
+  const win = conversationWindow(contact, useVerifiedWindow);
   if (!win.open) {
     return fail(
       409,
@@ -352,7 +363,7 @@ async function sendDm(account: InstagramAccount, token: string, body: unknown) {
     );
   }
 
-  const sent = await sendDirectMessage(token, account.instagramId, recipientId, text);
+  const sent = await sendDirectMessage(decryptToken(account.accessToken), account.instagramId, recipientId, text);
   return ok({ sent: true, messageId: sent.message_id, windowClosesAt: win.closesAt });
 }
 
@@ -597,7 +608,7 @@ async function publishLimit(account: InstagramAccount, token: string) {
 }
 
 export async function handleAgentRequest(req: AgentRequest): Promise<AgentResponse> {
-  const { method, path, query, body, workspaceId } = req;
+  const { method, path, query, body, workspaceId, useVerifiedWindow = false } = req;
   const [root, accountRef, resource, id, action] = path;
 
   try {
@@ -646,12 +657,16 @@ export async function handleAgentRequest(req: AgentRequest): Promise<AgentRespon
       return fail(404, "Not found.");
     }
 
+    if (method === "POST" && resource === "messages" && !id) {
+      return await sendDm(account, body, useVerifiedWindow);
+    }
+
     const token = decryptToken(account.accessToken);
 
     if (method === "GET") {
       if (resource === "media" && !id) return await listMedia(account, token, query);
       if (resource === "comments" && !id) return await listRecentComments(account, token, query);
-      if (resource === "conversations" && !id) return await listConversations(account, token);
+      if (resource === "conversations" && !id) return await listConversations(account, token, useVerifiedWindow);
       if (resource === "conversations" && id) return await getThread(account, token, id);
       if (resource === "insights" && !id) return await accountInsights(account, token, query);
       if (resource === "publish" && id) return await publishStatus(token, decodeURIComponent(id));
@@ -662,7 +677,6 @@ export async function handleAgentRequest(req: AgentRequest): Promise<AgentRespon
     }
 
     if (method === "POST") {
-      if (resource === "messages" && !id) return await sendDm(account, token, body);
       if (resource === "publish" && !id) return await publishStart(account, token, body);
       if (resource === "publish" && id && action === "go") return await publishGo(account, token, decodeURIComponent(id));
       if (resource === "comments" && id && action) {

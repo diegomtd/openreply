@@ -91,6 +91,169 @@ async function verifyBoardPage(email: string, password: string) {
   console.log("CRM: página autenticada exibiu apenas os leads do perfil e da etapa selecionados.");
 }
 
+type ToolReply = {
+  id: number;
+  result?: {
+    isError?: boolean;
+    content?: { text: string }[];
+    structuredContent?: unknown;
+    tools?: { name: string }[];
+  };
+  error?: { code: number; message: string };
+};
+
+async function verifyInstagramMcp() {
+  const url = new URL(process.env.ANZOL_MCP_URL ?? "");
+  const operationToken = process.env.ANZOL_MCP_CONTROL_TOKEN;
+  const readToken = process.env.ANZOL_MCP_TOKEN;
+  assert.equal(url.href, "http://127.0.0.1:3000/api/mcp", "Use the local fixture server.");
+  assert.ok(operationToken && readToken && operationToken !== readToken);
+
+  const version = "2026-07-28";
+  let nextId = 1;
+  async function rpc(secret: string, method: string, params: { name?: string; arguments?: object } = {}) {
+    const id = nextId++;
+    const response = await fetch(url, {
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(15_000),
+      headers: {
+        authorization: "Bearer " + secret,
+        accept: "application/json, text/event-stream",
+        "content-type": "application/json",
+        "mcp-protocol-version": version,
+        "mcp-method": method,
+        ...(params.name ? { "mcp-name": params.name } : {}),
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0", id, method,
+        params: { ...params, _meta: { "io.modelcontextprotocol/protocolVersion": version } },
+      }),
+    });
+    assert.equal(response.status, 200, method);
+    const reply = await response.json() as ToolReply;
+    assert.equal(reply.id, id);
+    return reply;
+  }
+
+  const invoke = async (name: string, args: object) => {
+    const reply = await rpc(operationToken, "tools/call", { name, arguments: args });
+    assert.ifError(reply.error);
+    assert.ok(reply.result, name);
+    return reply.result;
+  };
+  async function call<T = unknown>(name: string, args: object) {
+    const result = await invoke(name, args);
+    assert.notEqual(result.isError, true, result.content?.[0]?.text);
+    assert.ok(result.structuredContent, name);
+    return result.structuredContent as T;
+  }
+  async function denied(name: string, args: object, reason: RegExp) {
+    const result = await invoke(name, args);
+    assert.equal(result.isError, true, name);
+    assert.match(result.content?.[0]?.text ?? "", reason);
+  }
+
+  assert.ok((await rpc(operationToken, "server/discover")).result, "MCP discovery");
+  const readList = await rpc(readToken, "tools/list");
+  assert.deepEqual(readList.result?.tools?.map(({ name }) => name), ["crm_resumo"]);
+  const operationList = await rpc(operationToken, "tools/list");
+  for (const name of [
+    "instagram_contas", "instagram_consultar", "instagram_logs", "instagram_responder",
+    "instagram_campanha_criar", "instagram_campanha_editar_funil", "instagram_campanha_estado",
+    "instagram_etiquetar_contato", "crm_leads", "crm_atualizar",
+  ]) {
+    assert.ok(operationList.result?.tools?.some((tool) => tool.name === name), name);
+  }
+
+  const readRejected = await rpc(readToken, "tools/call", {
+    name: "instagram_campanha_criar", arguments: {},
+  });
+  assert.equal(readRejected.error?.code, -32602);
+  const { accounts } = await call<{ accounts: { id: string }[] }>("instagram_contas", {});
+  assert.equal(accounts.length, 2);
+  assert.ok(accounts.some(({ id }) => id === main.account));
+  assert.ok(accounts.every(({ id }) => id !== other.account));
+
+  const draft = {
+    name: "Material fictício de homologação",
+    postId: "post-de-teste-sem-conta-real",
+    keywords: ["GUIA"],
+    dmMessage: "Aqui está seu guia.",
+    linkUrl: "https://example.com/guia-ficticio",
+    openingDmMessage: "Quer receber o guia?",
+    openingDmButtonLabel: "Quero o guia",
+    requireFollow: true,
+    followPromptMessage: "Siga o perfil para receber o material.",
+    followPromptButtonLabel: "Já segui",
+    stopOnReply: true,
+    steps: [{ message: "Conseguiu acessar?", delayMinutes: 30, condition: "CLICKED" }],
+  };
+
+  await denied("instagram_campanha_criar", { conta: other.account, campanha: draft }, /Account not found/i);
+  const saved = await call<{ automation: { id: string; isActive: boolean } }>(
+    "instagram_campanha_criar", { conta: main.account, campanha: draft }
+  );
+  const campaignId = saved.automation.id;
+  assert.equal(saved.automation.isActive, false);
+
+  const steps = [
+    { order: 1, message: "O link abriu para você?", delayMinutes: 30, condition: "NOT_CLICKED" },
+    { order: 2, message: "Conseguiu usar o guia?", delayMinutes: 60, condition: "CLICKED" },
+  ];
+  await call("instagram_campanha_editar_funil", {
+    conta: main.account, id: campaignId,
+    funil: { steps: steps.map(({ message, delayMinutes, condition }) => ({ message, delayMinutes, condition })) },
+  });
+  const { automation } = await call<{
+    automation: { requireFollow: boolean; stopOnReply: boolean; steps: typeof steps };
+  }>("instagram_consultar", { conta: main.account, recurso: "automations", id: campaignId });
+  assert.equal(automation.requireFollow, true);
+  assert.equal(automation.stopOnReply, true);
+  assert.deepEqual(automation.steps, steps);
+  await denied("instagram_campanha_editar_funil", {
+    conta: main.account, id: campaignId, funil: { steps: [{ message: "Fora do prazo", delayMinutes: 1441 }] },
+  }, /alterações|1440/i);
+  await call("instagram_campanha_estado", { conta: main.account, id: campaignId, estado: "ativar" });
+  assert.equal((await prisma.automation.findUniqueOrThrow({ where: { id: campaignId } })).isActive, true);
+  await call("instagram_campanha_estado", { conta: main.account, id: campaignId, estado: "pausar" });
+  assert.equal((await prisma.automation.findUniqueOrThrow({ where: { id: campaignId } })).isActive, false);
+
+  const board = await call<{ etapas: { contacts: { id: string }[] }[] }>("crm_leads", { perfilId: main.account });
+  const ids = board.etapas.flatMap(({ contacts }) => contacts.map(({ id }) => id));
+  assert.ok(ids.includes(main.contact));
+  assert.ok(!ids.includes(other.contact));
+  await denied("crm_atualizar", {
+    acao: { action: "stage", contactId: other.contact, previous: null, stage: "PROPOSAL" },
+  }, /Contato não encontrado/i);
+  await call("crm_atualizar", { acao: { action: "stage", contactId: main.contact, previous: null, stage: "PROPOSAL" } });
+  assert.equal((await prisma.contact.findUniqueOrThrow({ where: { id: main.contact } })).crmStage, "PROPOSAL");
+
+  const dueAt = new Date(Date.now() + 60 * 60_000).toISOString();
+  await denied("crm_atualizar", {
+    acao: { action: "schedule", contactId: main.contact, dueAt, automatic: true, message: "Retorno fictício fora da janela" },
+  }, /janela de 24 horas/i);
+  await denied("instagram_responder", {
+    conta: main.account, id: main.contact, destino: "direct", mensagem: "Direct fictício fora da janela",
+  }, /Messaging window closed/i);
+
+  const nextContact = "crm-future";
+  const previousTask = await prisma.crmFollowUp.findFirstOrThrow({ where: { contactId: nextContact } });
+  const inbound = new Date();
+  await prisma.contact.update({
+    where: { id: nextContact }, data: { lastInboundAt: inbound, lastInboundMessageAt: inbound },
+  });
+  await call("crm_atualizar", { acao: { action: "finish", contactId: nextContact, followUpId: previousTask.id } });
+  await call("crm_atualizar", {
+    acao: { action: "schedule", contactId: nextContact, dueAt, automatic: true, message: "Retorno fictício no prazo" },
+  });
+  const future = await prisma.crmFollowUp.findFirstOrThrow({ where: { contactId: nextContact, status: "SCHEDULED" } });
+  await call("crm_atualizar", { acao: { action: "pause", contactId: nextContact, paused: true } });
+  assert.equal((await prisma.crmFollowUp.findUniqueOrThrow({ where: { id: future.id } })).status, "CANCELLED");
+
+  console.log("MCP por HTTP: campanha, estado, CRM, janela e isolamento confirmados com dados fictícios.");
+}
+
 async function verify() {
   const email = "crm-ci@example.com";
   const password = randomUUID();
@@ -147,6 +310,7 @@ async function verify() {
 
   await verifyBoardFilters(user.id, now);
   await verifyBoardPage(email, password);
+  await verifyInstagramMcp();
 
   const report = await crmSummary(main.workspace);
   assert.deepEqual(report.publicacoes, [{ idPublicacao: "reel-do-piloto", leads: 1 }]);

@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'lib/crm/**'
+      - 'lib/agent/**'
       - 'app/api/crm/**'
       - 'app/api/mcp/**'
       - 'prisma/**'
@@ -59,6 +60,8 @@ jobs:
       WEBHOOK_VERIFY_TOKEN: test
       ANZOL_MCP_WORKSPACE_ID: crm-ci-a
       ANZOL_MCP_TOKEN: find-and-test-only-mcp-crm-token-inside-ci
+      ANZOL_MCP_CONTROL_TOKEN: operation-token-only-usable-in-the-crm-test
+      OPENREPLY_AGENT_CAN_ACTIVATE: "1"
       ANZOL_MCP_URL: http://127.0.0.1:3000/api/mcp
     steps:
       - uses: actions/checkout@v4

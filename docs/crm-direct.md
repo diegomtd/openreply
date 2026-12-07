@@ -65,7 +65,7 @@ se a pessoa conseguiu acessar o material.
 | --- | --- |
 | Conexão, comentário, palavra-chave e post específico | Partner API, eventos de comentário e automações com filtro por publicação. |
 | Direct, resposta pública, primeira resposta privada e Stories | Mensagens, respostas a comentários e encaminhamento de eventos de Stories. Confirmar com um perfil do piloto os gatilhos de resposta e menção em Story. |
-| Esperar e retomar dentro da janela | A automação do fornecedor documenta espera e verificação da janela. Seu MCP documenta envio de DM a quem enviou mensagem nas últimas 24 horas. Validar envio agendado pelo Anzol, com a credencial de integração do cliente e um ID de aceite. |
+| Esperar e retomar dentro da janela | A Easy documenta espera em um fluxo e envio pelo próprio MCP. O [guia da Partner API](https://easycoexistence.com/pt/docs/platforms/instagram-inbox-api) informa que o REST de Instagram responde pela automação e pelo callback. Um envio avulso programado no worker do Anzol precisaria de uma operação disponibilizada para parceiros. |
 | Botão inicial e botão de confirmação | Encaminha toques de respostas rápidas. Os botões de postback usados pelo Anzol exigem adaptação. |
 | Confirmar que a pessoa segue antes de liberar o bônus | A Meta documenta `is_user_follow_business` após consentimento. A exposição desse campo pela Partner API precisa de confirmação do fornecedor. |
 | Links rastreados, ramificação por clique, CRM e tarefas | As regras e o histórico rodam no Anzol. O transporte dos links e os eventos da conexão precisam passar no teste de ponta a ponta. |
