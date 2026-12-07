@@ -231,6 +231,7 @@ model Automation {
   openingDmEnabled           Boolean       @default(false)
   openingDmMessage           String?
   openingDmButtonLabel       String?
+  openingDmVariantB          String?
   linkButtonLabel            String?
   requireFollow              Boolean       @default(false)
   followPromptMessage        String?
@@ -332,6 +333,9 @@ model DmLog {
   /// varredura: todo envio para este contato anterior ao watermark conta como
   /// lido. Fica nulo se a Meta não mandar recibo.
   readAt         DateTime?
+  openingTestKey String?
+  openingVariant String?
+  openingTappedAt DateTime?
   errorMessage   String?
 
   // The public comment reply is delivered independently of the DM, so its
@@ -354,6 +358,7 @@ model DmLog {
   @@index([status])
   @@index([commenterId])
   @@index([automationId, commenterId])
+  @@index([automationId, openingTestKey, openingVariant])
   @@index([instagramAccountId, commenterId, dmSentAt])
 }
 

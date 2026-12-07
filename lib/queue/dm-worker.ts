@@ -49,6 +49,7 @@ import { isWindowOpen } from "@/lib/broadcast/window";
 import { getInboundMessageTime } from "@/lib/crm/policy";
 import { WELCOME_REPLY_PREFIX } from "@/lib/instagram/welcome";
 import { answerWelcomeChoice, sendWelcomeMenu } from "@/lib/instagram/welcome-worker";
+import { chooseOpeningVariant } from "@/lib/funnels/opening-experiment";
 import { decideSequenceStep, hasVerifiedConversationWindow } from "@/lib/funnels/sequence";
 import { isTokenDead, markTokenInvalid } from "@/lib/meta/account-health";
 import {
@@ -651,8 +652,14 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
 
     try {
       if (useOpeningDm) {
+        const experiment = chooseOpeningVariant(automation, commenterId);
+        const trackedOpening = experiment ? await prisma.dmLog.update({
+          where: { automationId_commentId: { automationId: automation.id, commentId } },
+          data: { openingTestKey: experiment.key, openingVariant: experiment.variant },
+          select: { id: true },
+        }) : null;
         const openingText = renderMessageWithTracking({
-          message: automation.openingDmMessage as string,
+          message: experiment?.message ?? automation.openingDmMessage as string,
           commenterName,
           trackedLinks: [],
         });
@@ -663,8 +670,8 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
           openingText,
           automation.openingDmButtonLabel as string,
           automation.requireFollow
-            ? `followcheck:${automation.id}`
-            : `reveal:${automation.id}`
+            ? "followcheck:" + automation.id + (trackedOpening ? ":" + trackedOpening.id : "")
+            : "reveal:" + automation.id + (trackedOpening ? ":" + trackedOpening.id : "")
         );
       } else if (sendFollowPrompt) {
         const promptText = renderMessageWithoutLink({
@@ -823,9 +830,9 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
 
   const isFollowCheck = payload.startsWith("followcheck:");
   if (!isFollowCheck && !payload.startsWith("reveal:")) return;
-  const automationId = payload.slice(
+  const [automationId, openingLogId] = payload.slice(
     isFollowCheck ? "followcheck:".length : "reveal:".length
-  );
+  ).split(":");
 
   const automation = await prisma.automation.findFirst({
     where: { id: automationId, isActive: true },
@@ -871,6 +878,16 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
   const interactionAt = fallback ? null : getInboundMessageTime(sentAtMs, now);
   if (!hasVerifiedConversationWindow(interactionAt, contact?.lastInboundMessageAt, now)) {
     return;
+  }
+  if (openingLogId && interactionAt) {
+    await prisma.dmLog.updateMany({
+      where: {
+        id: openingLogId, workspaceId: automation.workspaceId, automationId,
+        commenterId: userId, instagramAccountId: automation.instagramAccountId,
+        openingTestKey: { not: null }, openingTappedAt: null, status: "SENT",
+      },
+      data: { openingTappedAt: interactionAt },
+    });
   }
   if (contact && interactionAt) {
     await prisma.contact.updateMany({

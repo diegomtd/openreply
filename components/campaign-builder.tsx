@@ -47,6 +47,7 @@ interface LoadedCampaign {
   dmMessage: string;
   openingDmEnabled: boolean;
   openingDmMessage: string | null;
+  openingDmVariantB?: string | null;
   openingDmButtonLabel: string | null;
   linkButtonLabel: string | null;
   requireFollow: boolean;
@@ -208,6 +209,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
 
   const [openingDmEnabled, setOpeningDmEnabled] = useState(false);
   const [openingDmMessage, setOpeningDmMessage] = useState("");
+  const [openingDmVariantB, setOpeningDmVariantB] = useState("");
   const [openingDmButtonLabel, setOpeningDmButtonLabel] = useState("");
 
   const [dmMessage, setDmMessage] = useState("");
@@ -343,6 +345,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
         );
         setOpeningDmEnabled(c.openingDmEnabled);
         setOpeningDmMessage(c.openingDmMessage ?? "");
+        setOpeningDmVariantB(c.openingDmVariantB ?? "");
         setOpeningDmButtonLabel(c.openingDmButtonLabel ?? "");
         setDmMessage(c.dmMessage);
         setLinkButtonLabel(c.linkButtonLabel ?? "Abrir link");
@@ -429,6 +432,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
     setKeywordText(st.keywords.join(", "));
     setOpeningDmEnabled(Boolean(st.openingDmMessage));
     setOpeningDmMessage(st.openingDmMessage);
+    setOpeningDmVariantB("");
     setOpeningDmButtonLabel(st.openingDmButtonLabel);
     setDmMessage(st.dmMessage);
     setLinkButtonLabel(st.linkButtonLabel);
@@ -465,6 +469,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
     const hasOpening = Boolean(row.openingDmMessage);
     setOpeningDmEnabled(hasOpening);
     setOpeningDmMessage(row.openingDmMessage ?? "");
+    setOpeningDmVariantB("");
     setOpeningDmButtonLabel(
       row.openingDmButtonLabel || (hasOpening ? "Me manda o link" : "")
     );
@@ -553,6 +558,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
       dmMessage,
       openingDmEnabled,
       openingDmMessage: openingDmEnabled ? openingDmMessage : null,
+      openingDmVariantB: openingDmEnabled ? openingDmVariantB.trim() || null : null,
       openingDmButtonLabel: openingDmEnabled ? openingDmButtonLabel : null,
       publicReplyEnabled,
       publicReplyMessages: publicReplyEnabled
@@ -1041,6 +1047,14 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
                   className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-muted/70 focus:border-accent/40 focus:outline-none resize-none"
                   maxLength={1000}
                 />
+                <label className="grid gap-1 text-sm">
+                Variação B da abertura
+                <textarea value={openingDmVariantB} rows={2} maxLength={640}
+                  onChange={(event) => setOpeningDmVariantB(event.target.value)}
+                  className="w-full rounded-lg border border-border bg-surface p-3 text-sm"
+                  placeholder="Preencha para dividir a abertura A/B entre os contatos" />
+              </label>
+
                 <input
                   value={openingDmButtonLabel}
                   onChange={(e) => setOpeningDmButtonLabel(e.target.value)}

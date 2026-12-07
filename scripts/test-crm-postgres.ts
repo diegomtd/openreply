@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHmac, randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
+import { openingTestKey } from "../lib/funnels/opening-experiment";
 import { hashPassword } from "../lib/auth/password";
 import { prisma } from "../lib/db/client";
 import { crmSummary, loadCrmBoard, loadCrmBoardFilterCounts, updateCrm } from "../lib/crm/store";
@@ -336,6 +337,7 @@ async function verifyInstagramMcp() {
     dmMessage: "Aqui está seu guia.",
     linkUrl: "https://example.com/guia-ficticio",
     openingDmMessage: "Quer receber o guia?",
+    openingDmVariantB: "Quer o guia completo?",
     openingDmButtonLabel: "Quero o guia",
     requireFollow: true,
     followPromptMessage: "Siga o perfil para receber o material.",
@@ -366,6 +368,20 @@ async function verifyInstagramMcp() {
   assert.equal(automation.requireFollow, true);
   assert.equal(automation.stopOnReply, true);
   assert.deepEqual(automation.steps, steps);
+  const experimentCampaign = await prisma.automation.findUniqueOrThrow({ where: { id: campaignId } });
+  const openingTest = openingTestKey(experimentCampaign);
+  assert.ok(openingTest);
+  await prisma.dmLog.create({ data: {
+    workspaceId: main.workspace, instagramAccountId: main.account, automationId: campaignId,
+    commenterId: "experiment-ci", commentText: "GUIA", commentId: "experiment-comment-ci", status: "SENT",
+    openingTestKey: openingTest, openingVariant: "A", openingTappedAt: new Date(),
+  } });
+  const experiment = await call<{ variacoes: { variant: string; sent: number; taps: number }[] }>(
+    "instagram_campanha_teste_ab", { id: campaignId },
+  );
+  assert.deepEqual(experiment.variacoes.map(({ variant, sent, taps }) => [variant, sent, taps]), [
+    ["A", 1, 1], ["B", 0, 0],
+  ]);
   await denied("instagram_campanha_editar_funil", {
     conta: main.account, id: campaignId, funil: { steps: [{ message: "Fora do prazo", delayMinutes: 1441 }] },
   }, /alterações|1440/i);

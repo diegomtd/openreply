@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db/client";
 import { calculateCtr, normalizeTopKeywords } from "@/lib/tracking/analytics";
 import { buildTrackedUrl } from "@/lib/tracking/message";
 import { generateTrackedLinkSlug } from "@/lib/tracking/server";
+import { openingExperimentStats } from "@/lib/funnels/opening-experiment-store";
 import { buildReportUrl, generateReportShareSlug } from "@/lib/reports/share";
 import { planAccountMove } from "@/lib/automations/move-account";
 import {
@@ -34,6 +35,7 @@ const createAutomationSchema = z
     dmMessage: z.string().min(1).max(1000),
     openingDmEnabled: z.boolean().optional().default(false),
     openingDmMessage: z.string().max(1000).optional().nullable(),
+    openingDmVariantB: z.string().trim().max(640).optional().nullable(),
     openingDmButtonLabel: z.string().max(64).optional().nullable(),
     linkButtonLabel: z.string().max(20).optional().nullable(),
     requireFollow: z.boolean().optional().default(false),
@@ -155,6 +157,7 @@ const updateAutomationSchema = z.object({
   dmMessage: z.string().min(1).max(1000).optional(),
   openingDmEnabled: z.boolean().optional(),
   openingDmMessage: z.string().max(1000).optional().nullable(),
+  openingDmVariantB: z.string().trim().max(640).optional().nullable(),
   openingDmButtonLabel: z.string().max(64).optional().nullable(),
   linkButtonLabel: z.string().max(20).optional().nullable(),
   requireFollow: z.boolean().optional(),
@@ -214,6 +217,12 @@ export async function GET(request: NextRequest) {
       { success: false, error: "Unauthorized" },
       { status: 401 }
     );
+  }
+  const experimentFor = request.nextUrl.searchParams.get("experimento");
+  if (experimentFor) {
+    const campaign = await prisma.automation.findFirst({ where: { id: experimentFor, workspaceId } });
+    if (!campaign) return NextResponse.json({ success: false }, { status: 404 });
+    return NextResponse.json({ success: true, data: await openingExperimentStats(workspaceId, campaign) });
   }
   const instagramAccountId =
     request.nextUrl.searchParams.get("instagramAccountId");
@@ -519,6 +528,7 @@ export async function POST(request: NextRequest) {
       storyMentionTriggerEnabled: parsed.data.storyMentionTriggerEnabled,
       dmMessage: parsed.data.dmMessage,
       openingDmEnabled,
+      openingDmVariantB: openingDmEnabled ? parsed.data.openingDmVariantB || null : null,
       openingDmMessage: openingDmEnabled
         ? parsed.data.openingDmMessage || null
         : null,

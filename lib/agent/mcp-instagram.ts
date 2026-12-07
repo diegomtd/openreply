@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { openingExperimentStats } from "@/lib/funnels/opening-experiment-store";
+import { prisma } from "@/lib/db/client";
 import { welcomeFlowSchema } from "@/lib/instagram/welcome";
 import { getWelcomeConfiguration, setWelcomeConfiguration } from "@/lib/instagram/welcome-config";
 import { createBody, editFunnelBody } from "@/lib/agent/automations";
@@ -80,6 +82,13 @@ export const instagramMcpOperations = [
       const current = await getWelcomeConfiguration(workspaceId, args.conta);
       const saved = current && await setWelcomeConfiguration(workspaceId, current.id, args.fluxo, "MCP");
       return saved ? ok({ flow: args.fluxo }) : { status: 404, body: { error: "Perfil indisponível." } };
+    }),
+  operation("instagram_campanha_teste_ab", "Mostra os envios, leituras e toques de cada abertura do teste A/B da campanha.",
+    z.strictObject({ id }), true, async (workspaceId, args) => {
+      const automation = await prisma.automation.findFirst({ where: { id: args.id, workspaceId } });
+      return automation
+        ? ok({ variacoes: await openingExperimentStats(workspaceId, automation) })
+        : { status: 404, body: { error: "Campanha não encontrada." } };
     }),
   operation("instagram_logs", "Consulta envios, falhas e pendências das campanhas.",
     z.strictObject({ desde: z.iso.datetime().optional(), limite: z.number().int().min(1).max(500).optional() }),
