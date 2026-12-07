@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const {
   mockPrisma,
   mockSendPrivateReply,
+  mockSendCommentReply,
   mockSendPrivateReplyWithLinkButton,
   mockSendPrivateReplyWithButton,
   mockGetUserFollowStatus,
@@ -54,6 +55,7 @@ const {
     },
   },
   mockSendPrivateReply: vi.fn(),
+  mockSendCommentReply: vi.fn(),
   mockSendPrivateReplyWithLinkButton: vi.fn(),
   mockSendPrivateReplyWithButton: vi.fn(),
   mockGetUserFollowStatus: vi.fn(),
@@ -80,7 +82,7 @@ vi.mock("@/lib/meta/client", () => ({
   sendDirectMessageWithButton: mockSendDirectMessageWithButton,
   sendDirectMessage: mockSendDirectMessage,
   sendDirectMessageWithLinkButton: mockSendDirectMessageWithLinkButton,
-  sendCommentReply: vi.fn(),
+  sendCommentReply: mockSendCommentReply,
   MetaApiError: class MetaApiError extends Error {
     code: number;
     constructor(
@@ -599,6 +601,23 @@ describe("DM Worker — Full Pipeline", () => {
         { title: "Book a call", url: "http://localhost:3000/r/def456?c=contact_1" },
       ]
     );
+  });
+
+  it("keeps a gated bonus out of the public reply", async () => {
+    mockGetUserFollowStatus.mockResolvedValue(false);
+    mockPrisma.automation.findMany.mockResolvedValue([{
+      ...mockAutomation,
+      requireFollow: true,
+      publicReplyEnabled: true,
+      publicReplyMessages: ["Te chamei no Direct. {link}"],
+    }]);
+
+    await getProcessor()(createMockJob());
+
+    expect(mockSendCommentReply).toHaveBeenCalledWith(
+      "decrypted_token", expect.any(String), expect.stringMatching(/^Te chamei no Direct\.\s*$/)
+    );
+    expect(mockSendPrivateReplyWithButton).toHaveBeenCalled();
   });
 
   it("should send a follow-gate prompt when a non-follower comments", async () => {

@@ -407,18 +407,22 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
     ) {
       try {
         const chosen = replyPool[Math.floor(Math.random() * replyPool.length)];
-        const publicReply = renderMessageWithTracking({
-          message: chosen,
-          commenterName,
-          trackedLinks: automation.trackedLinks,
-        });
-        await sendCommentReply(accessToken, commentId, publicReply);
-        await prisma.dmLog.update({
-          where: {
-            automationId_commentId: { automationId: automation.id, commentId },
-          },
-          data: { publicReplySentAt: new Date(), publicReplyError: null },
-        });
+        const publicReply = automation.requireFollow
+          ? renderMessageWithoutLink({ message: chosen, commenterName })
+          : renderMessageWithTracking({
+              message: chosen,
+              commenterName,
+              trackedLinks: automation.trackedLinks,
+            });
+        if (publicReply.trim()) {
+          await sendCommentReply(accessToken, commentId, publicReply);
+          await prisma.dmLog.update({
+            where: {
+              automationId_commentId: { automationId: automation.id, commentId },
+            },
+            data: { publicReplySentAt: new Date(), publicReplyError: null },
+          });
+        }
       } catch (error) {
         console.error(
           "[DM Worker] Public comment reply failed:",

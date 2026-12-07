@@ -69,6 +69,7 @@ se a pessoa conseguiu acessar o material.
 | Botão inicial e botão de confirmação | Encaminha toques de respostas rápidas. Os botões de postback usados pelo Anzol exigem adaptação. |
 | Confirmar que a pessoa segue antes de liberar o bônus | A Meta documenta `is_user_follow_business` após consentimento. A exposição desse campo pela Partner API precisa de confirmação do fornecedor. |
 | Links rastreados, ramificação por clique, CRM e tarefas | As regras e o histórico rodam no Anzol. O transporte dos links e os eventos da conexão precisam passar no teste de ponta a ponta. |
+| Histórico de Direct e confirmação de leitura | A Easy encaminha eventos em tempo real e declara que o repasse não guarda cópia para reenviar. Validar importação de conversas anteriores e recibos de leitura antes de contar com eles. |
 | Publicações e métricas | O MCP da Easy documenta publicação, leitura de posts e insights. |
 
 [Partner API para DMs](https://easycoexistence.com/pt/docs/platforms/instagram-dm-api) ·
