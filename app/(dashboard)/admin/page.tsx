@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import type { Prisma } from "@/app/generated/prisma/client";
 import { getCurrentUserId } from "@/lib/auth";
 import { prisma } from "@/lib/db/client";
+import { WORKSPACE_ROLE_LABELS as roleLabels, WORKSPACE_TEAM_ROLES } from "@/lib/workspace-permissions";
 import { hasPlatformAccess } from "@/lib/platform/access";
 import { readPlatformWorker } from "@/lib/platform/worker";
 import {
@@ -16,7 +17,6 @@ import {
 const PAGE_SIZE = 20;
 const field = "min-w-0 rounded-lg border border-border bg-surface px-2.5 py-2 text-sm";
 const button = "rounded-lg border border-border px-3 py-2 text-sm font-medium hover:border-accent";
-const roleLabels = { OWNER: "Proprietário", ADMIN: "Administrador", MEMBER: "Membro" };
 const statuses: Record<string, string> = {
   saved: "Alteração registrada.",
   invalid: "Confira os campos, o link e o período informado.",
@@ -212,7 +212,7 @@ export default async function PlatformAdminPage({
                             <input type="hidden" name="memberId" value={membership.id} />
                             <input type="hidden" name="from" value={membership.role} />
                             <select className={field} name="role" aria-label="Papel no workspace" defaultValue={membership.role}>
-                              <option value="MEMBER">{roleLabels.MEMBER}</option><option value="ADMIN">{roleLabels.ADMIN}</option>
+                              {WORKSPACE_TEAM_ROLES.map((role) => <option value={role} key={role}>{roleLabels[role]}</option>)}
                             </select>
                             <button className={button}>Salvar papel</button>
                           </form>

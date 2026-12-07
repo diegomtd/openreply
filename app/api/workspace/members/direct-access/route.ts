@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { WORKSPACE_TEAM_ROLES } from "@/lib/workspace-permissions";
 import { Prisma } from "@/app/generated/prisma/client";
 import { auditPlatformAction } from "@/lib/platform/audit";
 import { prisma } from "@/lib/db/client";
@@ -16,7 +17,7 @@ import {
 const directAccessSchema = z.object({
   email: z.string().email(),
   name: z.string().trim().min(1).max(100).optional(),
-  role: z.enum(["ADMIN", "MEMBER"]).default("MEMBER"),
+  role: z.enum(WORKSPACE_TEAM_ROLES).default("MEMBER"),
 });
 
 export async function POST(request: NextRequest) {

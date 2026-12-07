@@ -698,6 +698,9 @@ enum WorkspaceRole {
   OWNER
   ADMIN
   MEMBER
+  EDITOR
+  INBOX_AGENT
+  VIEWER
 }
 
 enum WorkspaceInvitationStatus {

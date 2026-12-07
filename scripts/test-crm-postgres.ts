@@ -173,7 +173,25 @@ async function verifyPlatform(ownerEmail: string, ownerPassword: string) {
   await submit(admin, "Reativar acesso", { userId: account.id, change: "resume" });
   const oldSession = await (await fromBrowser("/api/auth/session", member)).json();
   assert.ok(!oldSession?.user);
-  await signInFixture(account.email!, ownerPassword);
+  const session = await signInFixture(account.email!, ownerPassword);
+  admin = await adminHtml(userFilter);
+  await submit(admin, "Salvar papel", { memberId: membership.id, from: "ADMIN", role: "VIEWER" });
+  const inWorkspace = (path: string, method: string, body: object) => fetch(origin + path, {
+    method, headers: { cookie: session, "content-type": "application/json" },
+    body: JSON.stringify(body), redirect: "manual",
+  });
+  assert.equal((await inWorkspace("/api/crm", "POST", { action: "promote", contactId: main.contact })).status, 403);
+  assert.equal((await inWorkspace("/api/contacts", "PATCH", { id: main.contact, tags: ["foo"] })).status, 403);
+  assert.equal((await inWorkspace("/api/automations", "POST", {})).status, 403);
+  assert.equal((await fromBrowser("/crm", session)).status, 200);
+  admin = await adminHtml(userFilter);
+  await submit(admin, "Salvar papel", { memberId: membership.id, from: "VIEWER", role: "EDITOR" });
+  assert.equal((await inWorkspace("/api/automations", "POST", {})).status, 400);
+  assert.equal((await inWorkspace("/api/crm", "POST", { action: "promote", contactId: main.contact })).status, 403);
+  admin = await adminHtml(userFilter);
+  await submit(admin, "Salvar papel", { memberId: membership.id, from: "EDITOR", role: "INBOX_AGENT" });
+  assert.equal((await inWorkspace("/api/crm", "POST", { action: "promote", contactId: main.contact })).status, 200);
+  assert.equal((await inWorkspace("/api/automations", "POST", {})).status, 403);
 
   const dateInBrasilia = (offsetMinutes: number) =>
     new Date(Date.now() + (offsetMinutes - 3 * 60) * 60_000).toISOString().slice(0, 16);
@@ -193,7 +211,7 @@ async function verifyPlatform(ownerEmail: string, ownerPassword: string) {
   admin = await adminHtml("");
   await submit(admin, ">Pausar<", { offerId: offer.id, change: "pause" });
   assert.ok(!(await dashboard()).includes(title));
-  assert.equal(await prisma.platformAuditEvent.count({ where: { actorUserId: operator.id } }), 7);
+  assert.equal(await prisma.platformAuditEvent.count({ where: { actorUserId: operator.id } }), 10);
   console.log("Admin: autorização, auditoria, revogação de sessão e oferta por workspace conferidas.");
 }
 

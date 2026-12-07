@@ -49,8 +49,9 @@ const timeLabel = new Intl.DateTimeFormat("pt-BR", {
 const selectClass = "min-h-10 w-full rounded-lg border border-border bg-background px-2 text-sm text-foreground";
 const actionClass = "min-h-10 rounded-lg border border-border px-3 text-sm text-foreground hover:bg-surface-hover disabled:opacity-60";
 
-export function LeadCard({ lead, members }: {
+export function LeadCard({ lead, members, editable }: {
   lead: LeadCardData;
+  editable: boolean;
   members: { id: string; label: string }[];
 }) {
   const router = useRouter();
@@ -120,7 +121,7 @@ export function LeadCard({ lead, members }: {
         <label className="space-y-1 text-xs text-muted">
           <span>Etapa</span>
           <select
-            className={selectClass} value={lead.stage ?? "NEW"} disabled={busy}
+            className={selectClass} value={lead.stage ?? "NEW"} disabled={busy || !editable}
             onChange={(event) => void save({ action: "stage", stage: event.target.value, previous: lead.stage }, "Etapa atualizada.")}
           >
             {CRM_STAGES.map((stage) => <option key={stage} value={stage}>{CRM_LABELS[stage]}</option>)}
@@ -131,7 +132,7 @@ export function LeadCard({ lead, members }: {
           <select
             className={selectClass}
             value={members.some((member) => member.id === lead.assigneeId) ? lead.assigneeId ?? "" : ""}
-            disabled={busy}
+            disabled={busy || !editable}
             onChange={(event) => void save({ action: "assign", assigneeId: event.target.value || null }, "Responsável atualizado.")}
           >
             <option value="">Sem responsável</option>
@@ -144,21 +145,21 @@ export function LeadCard({ lead, members }: {
           <p className="font-medium">{statusLabels[follow.status]} · {timeLabel.format(new Date(follow.dueAt))}</p>
           {follow.reason && <p className="text-xs text-muted">{follow.reason}</p>}
           {follow.message && <p className="line-clamp-2 break-words text-xs text-muted">{follow.message}</p>}
-          {(follow.status === "SCHEDULED" || follow.status === "TASK" || follow.status === "REVIEW") && (
-            <button className={actionClass} type="button" disabled={busy}
+          {editable && (follow.status === "SCHEDULED" || follow.status === "TASK" || follow.status === "REVIEW") && (
+            <button className={actionClass} type="button" disabled={busy || !editable}
               onClick={() => void save({ action: "finish", followUpId: follow.id }, "Retorno encerrado.")}>
               {follow.status === "SCHEDULED" ? "Encerrar agendamento" : "Concluir acompanhamento"}
             </button>
           )}
         </div>
       )}
-      <details className="mt-3">
+      {editable && <details className="mt-3">
         <summary className="cursor-pointer py-2 text-sm font-medium text-accent">Acompanhar lead</summary>
         <div className="mt-1 space-y-3">
           <p className="text-xs text-muted">{lead.windowClosesAt
             ? "Janela do Direct até " + timeLabel.format(new Date(lead.windowClosesAt))
             : "Aguardando uma mensagem do contato para abrir a janela."}</p>
-          <button className={actionClass} type="button" disabled={busy}
+          <button className={actionClass} type="button" disabled={busy || !editable}
             onClick={() => void save({ action: "pause", paused: !lead.paused }, lead.paused ? "Envios automáticos liberados para novos agendamentos." : "Retornos automáticos pausados.")}>
             {lead.paused ? "Retomar automação" : "Pausar automação"}
           </button>
@@ -189,11 +190,11 @@ export function LeadCard({ lead, members }: {
                   <textarea name="message" className={selectClass + " min-h-24 p-2"} maxLength={1000} required />
                 </label>
               )}
-              <button className={actionClass} type="submit" disabled={busy}>Agendar retorno</button>
+              <button className={actionClass} type="submit" disabled={busy || !editable}>Agendar retorno</button>
             </form>
           )}
         </div>
-      </details>
+      </details>}
       {feedback && <p role={feedback.error ? "alert" : "status"} className={"mt-2 text-xs " + (feedback.error ? "text-error" : "text-success")}>{feedback.text}</p>}
     </article>
   );

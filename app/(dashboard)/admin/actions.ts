@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
+import { WORKSPACE_TEAM_ROLES } from "@/lib/workspace-permissions";
 import { getCurrentUserId } from "@/lib/auth";
 import { prisma } from "@/lib/db/client";
 import { hasPlatformAccess } from "@/lib/platform/access";
@@ -66,8 +67,8 @@ export async function changePlatformUserStatus(form: FormData) {
 
 const memberPatch = z.object({
   memberId: z.string().min(1).max(150),
-  from: z.enum(["MEMBER", "ADMIN"]),
-  role: z.enum(["MEMBER", "ADMIN"]),
+  from: z.enum(WORKSPACE_TEAM_ROLES),
+  role: z.enum(WORKSPACE_TEAM_ROLES),
 });
 
 export async function changePlatformMemberRole(form: FormData) {

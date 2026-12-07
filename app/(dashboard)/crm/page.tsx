@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { canOperateInbox } from "@/lib/workspace-permissions";
 import { redirect } from "next/navigation";
 import { LeadCard } from "@/components/crm-lead-card";
 import { loadCrmBoard, loadCrmBoardFilterCounts } from "@/lib/crm/store";
@@ -132,7 +133,7 @@ export default async function CrmPage({ searchParams }: { searchParams: Params }
                       const followUp = contact.crmFollowUps[0];
                       const canLinkPost = contact.sourceMediaId && contact.sourceMediaId === source?.postId;
                       return (
-                        <LeadCard key={contact.id} members={members} lead={{
+                        <LeadCard key={contact.id} editable={canOperateInbox(context.role)} members={members} lead={{
                           id: contact.id,
                           label: contact.name || (contact.username ? "@" + contact.username : "Contato do Direct"),
                           account: contact.instagramAccount.username,

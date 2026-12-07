@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { WORKSPACE_TEAM_ROLES } from "@/lib/workspace-permissions";
 import { auditPlatformAction } from "@/lib/platform/audit";
 import { prisma } from "@/lib/db/client";
 import {
@@ -18,12 +19,12 @@ import {
 
 const inviteSchema = z.object({
   email: z.string().email(),
-  role: z.enum(["ADMIN", "MEMBER"]).default("MEMBER"),
+  role: z.enum(WORKSPACE_TEAM_ROLES).default("MEMBER"),
 });
 
 const updateMemberSchema = z.object({
   memberId: z.string().min(1),
-  role: z.enum(["ADMIN", "MEMBER"]),
+  role: z.enum(WORKSPACE_TEAM_ROLES),
 });
 
 const deleteSchema = z.object({
@@ -53,7 +54,7 @@ async function getMemberPayload(context: WorkspaceContext) {
     canManageWorkspace(currentUserRole) ? prisma.workspaceInvitation.findMany({
       where: {
         workspaceId, status: "PENDING",
-        ...(currentUserRole === "ADMIN" ? { role: "MEMBER" } : {}),
+        ...(currentUserRole === "ADMIN" ? { role: { in: WORKSPACE_TEAM_ROLES.filter((role) => role !== "ADMIN") } } : {}),
       },
       orderBy: { createdAt: "desc" },
       select: {
@@ -149,7 +150,7 @@ export async function POST(request: NextRequest) {
     const invitation = await tx.workspaceInvitation.upsert({
       where: {
         workspaceId_email: { workspaceId: context.workspaceId, email },
-        ...(context.role === "ADMIN" ? { role: "MEMBER" } : {}),
+        ...(context.role === "ADMIN" ? { role: { in: WORKSPACE_TEAM_ROLES.filter((role) => role !== "ADMIN") } } : {}),
       },
       create: {
         workspaceId: context.workspaceId, email, role,
@@ -294,7 +295,7 @@ export async function DELETE(request: NextRequest) {
           id: parsed.data.invitationId,
           workspaceId: context.workspaceId,
           status: "PENDING",
-          ...(context.role === "ADMIN" ? { role: "MEMBER" } : {}),
+          ...(context.role === "ADMIN" ? { role: { in: WORKSPACE_TEAM_ROLES.filter((role) => role !== "ADMIN") } } : {}),
         },
         data: { status: "REVOKED" },
       });

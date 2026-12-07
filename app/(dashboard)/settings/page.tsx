@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState } from "react";
 import type { AccountOption } from "@/components/account-select";
 import { InstagramConnectNotice } from "@/components/instagram-connect-notice";
 import { InstagramWelcomeSettings } from "@/components/instagram-welcome-settings";
+import { WORKSPACE_ROLE_LABELS, WORKSPACE_TEAM_ROLES, canGrantWorkspaceRole, type WorkspaceTeamRole } from "@/lib/workspace-permissions";
 import AparenciaForm from "@/components/aparencia-form";
 import { Avatar } from "@/components/top-bar";
 
@@ -28,12 +29,12 @@ interface SettingsData {
 }
 
 interface WorkspaceMembersData {
-  currentUserRole: "OWNER" | "ADMIN" | "MEMBER";
+  currentUserRole: "OWNER" | WorkspaceTeamRole;
   currentUserId: string;
   workspaceOwnerId: string;
   members: Array<{
     id: string;
-    role: "OWNER" | "ADMIN" | "MEMBER";
+    role: "OWNER" | WorkspaceTeamRole;
     createdAt: string;
     user: {
       id: string;
@@ -44,7 +45,7 @@ interface WorkspaceMembersData {
   invitations: Array<{
     id: string;
     email: string;
-    role: "OWNER" | "ADMIN" | "MEMBER";
+    role: "OWNER" | WorkspaceTeamRole;
     inviteUrl: string;
     expiresAt: string;
   }>;
@@ -68,11 +69,11 @@ export default function SettingsPage() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [inviteEmail, setInviteEmail] = useState("");
-  const [inviteRole, setInviteRole] = useState<"ADMIN" | "MEMBER">("MEMBER");
+  const [inviteRole, setInviteRole] = useState<WorkspaceTeamRole>("MEMBER");
   const [memberError, setMemberError] = useState<string | null>(null);
   const [directEmail, setDirectEmail] = useState("");
   const [directName, setDirectName] = useState("");
-  const [directRole, setDirectRole] = useState<"ADMIN" | "MEMBER">("MEMBER");
+  const [directRole, setDirectRole] = useState<WorkspaceTeamRole>("MEMBER");
   const [directError, setDirectError] = useState<string | null>(null);
   const [directResult, setDirectResult] = useState<{
     email: string;
@@ -101,7 +102,7 @@ export default function SettingsPage() {
       .finally(() => setLoading(false));
   }, []);
 
-  async function changeMember(memberId: string, role?: "ADMIN" | "MEMBER") {
+  async function changeMember(memberId: string, role?: WorkspaceTeamRole) {
     setBusy("member:" + memberId);
     setMemberError(null);
     try {
@@ -292,6 +293,7 @@ export default function SettingsPage() {
   const canManageMembers =
     membersData?.currentUserRole === "OWNER" ||
     membersData?.currentUserRole === "ADMIN";
+  const grantableRoles = WORKSPACE_TEAM_ROLES.filter((role) => canGrantWorkspaceRole(membersData?.currentUserRole ?? "VIEWER", role));
 
   return (
     <div className="max-w-2xl mx-auto space-y-8">
@@ -364,7 +366,7 @@ export default function SettingsPage() {
                   </div>
                 </div>
               </div>
-              <button
+              {canManageMembers && <button
                 onClick={() => disconnectInstagram(account.id)}
                 disabled={busy === `disconnect:${account.id}`}
                 className="inline-flex items-center justify-center rounded-lg border border-border px-4 py-2 text-sm font-medium text-muted transition-colors hover:border-error/40 hover:bg-error/10 hover:text-error disabled:opacity-50"
@@ -372,11 +374,11 @@ export default function SettingsPage() {
                 {busy === `disconnect:${account.id}`
                   ? "Desconectando…"
                   : "Desconectar"}
-              </button>
+              </button>}
             </div>
           ))}
 
-          <a
+          {canManageMembers && <a
             href="/api/instagram/connect"
             className="group flex items-center gap-3 rounded-xl border border-dashed border-border-hover p-4 text-sm transition-colors hover:border-accent/50 hover:bg-accent-soft"
           >
@@ -391,7 +393,7 @@ export default function SettingsPage() {
                 Login oficial do Instagram, conta profissional
               </span>
             </span>
-          </a>
+          </a>}
         </div>
       </section>
 
@@ -421,15 +423,14 @@ export default function SettingsPage() {
               </div>
               {canManageMembers && member.role !== "OWNER" &&
               member.user.id !== membersData.currentUserId && member.user.id !== membersData.workspaceOwnerId &&
-              (membersData.currentUserRole === "OWNER" || member.role === "MEMBER") ? (
+              canGrantWorkspaceRole(membersData.currentUserRole, member.role) ? (
                 <div className="flex flex-wrap items-center justify-end gap-2">
-                  {membersData.currentUserRole === "OWNER" && (
+                  {grantableRoles.length > 1 && (
                     <select aria-label="Papel do membro" value={member.role}
                       disabled={busy === "member:" + member.id}
-                      onChange={(event) => void changeMember(member.id, event.target.value as "ADMIN" | "MEMBER")}
+                      onChange={(event) => void changeMember(member.id, event.target.value as WorkspaceTeamRole)}
                       className="rounded border border-border bg-surface px-2 py-1.5 text-xs">
-                      <option value="MEMBER">Membro</option>
-                      <option value="ADMIN">Administrador</option>
+                      {grantableRoles.map((role) => <option value={role} key={role}>{WORKSPACE_ROLE_LABELS[role]}</option>)}
                     </select>
                   )}
                   <button type="button" disabled={busy === "member:" + member.id}
@@ -440,7 +441,7 @@ export default function SettingsPage() {
                 </div>
               ) : (
                 <span className="rounded-full border border-border px-3 py-1 text-xs font-semibold text-muted">
-                  {member.role}
+                  {WORKSPACE_ROLE_LABELS[member.role]}
                 </span>
               )}
             </div>
@@ -463,7 +464,7 @@ export default function SettingsPage() {
                       {invitation.email}
                     </p>
                     <p className="truncate text-xs text-muted">
-                      {invitation.role} · {invitation.inviteUrl}
+                      {WORKSPACE_ROLE_LABELS[invitation.role]} · {invitation.inviteUrl}
                     </p>
                   </div>
                   <div className="flex gap-2">
@@ -507,12 +508,11 @@ export default function SettingsPage() {
             <select
               value={inviteRole}
               onChange={(event) =>
-                setInviteRole(event.target.value as "ADMIN" | "MEMBER")
+                setInviteRole(event.target.value as WorkspaceTeamRole)
               }
               className="rounded border border-border bg-surface px-3 py-2 text-sm text-foreground outline-none transition-colors focus:border-accent/40"
             >
-              <option value="MEMBER">Membro</option>
-              {membersData?.currentUserRole === "OWNER" && <option value="ADMIN">Administrador</option>}
+              {grantableRoles.map((role) => <option value={role} key={role}>{WORKSPACE_ROLE_LABELS[role]}</option>)}
             </select>
             <button
               type="submit"
@@ -557,12 +557,11 @@ export default function SettingsPage() {
               <select
                 value={directRole}
                 onChange={(event) =>
-                  setDirectRole(event.target.value as "ADMIN" | "MEMBER")
+                  setDirectRole(event.target.value as WorkspaceTeamRole)
                 }
                 className="rounded border border-border bg-surface px-3 py-2 text-sm text-foreground outline-none transition-colors focus:border-accent/40"
               >
-                <option value="MEMBER">Membro</option>
-                {membersData?.currentUserRole === "OWNER" && <option value="ADMIN">Administrador</option>}
+                {grantableRoles.map((role) => <option value={role} key={role}>{WORKSPACE_ROLE_LABELS[role]}</option>)}
               </select>
               <button
                 type="submit"

@@ -1,3 +1,5 @@
+import { canOperateInbox } from "@/lib/workspace-permissions";
+import { getCurrentWorkspaceContext } from "@/lib/workspace-access";
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentWorkspaceId } from "@/lib/auth";
 import { getWorkspaceInstagramAccount } from "@/lib/instagram-accounts";
@@ -96,13 +98,17 @@ export async function GET(request: NextRequest) {
 
 // Send a direct message reply.
 export async function POST(request: NextRequest) {
-  const workspaceId = await getCurrentWorkspaceId();
-  if (!workspaceId) {
+  const context = await getCurrentWorkspaceContext();
+  if (!context) {
     return NextResponse.json(
       { success: false, error: "Unauthorized" },
       { status: 401 }
     );
   }
+  if (!canOperateInbox(context.role)) {
+    return NextResponse.json({ success: false, error: "Seu papel permite consultar os contatos e conversas." }, { status: 403 });
+  }
+  const { workspaceId } = context;
 
   let body: { instagramAccountId?: string; recipientId?: string; text?: string };
   try {

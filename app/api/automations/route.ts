@@ -1,3 +1,4 @@
+import { canEditCampaigns } from "@/lib/workspace-permissions";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentWorkspaceId } from "@/lib/auth";
@@ -9,7 +10,6 @@ import { openingExperimentStats } from "@/lib/funnels/opening-experiment-store";
 import { buildReportUrl, generateReportShareSlug } from "@/lib/reports/share";
 import { planAccountMove } from "@/lib/automations/move-account";
 import {
-  canManageWorkspace,
   getCurrentWorkspaceContext,
 } from "@/lib/workspace-access";
 
@@ -401,7 +401,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  if (!canManageWorkspace(context.role)) {
+  if (!canEditCampaigns(context.role)) {
     return NextResponse.json(
       { success: false, error: "Only owners and admins can create campaigns" },
       { status: 403 }
@@ -586,7 +586,7 @@ export async function PATCH(request: NextRequest) {
     );
   }
 
-  if (!canManageWorkspace(context.role)) {
+  if (!canEditCampaigns(context.role)) {
     return NextResponse.json(
       { success: false, error: "Only owners and admins can update campaigns" },
       { status: 403 }
@@ -832,7 +832,7 @@ export async function DELETE(request: NextRequest) {
     );
   }
 
-  if (!canManageWorkspace(context.role)) {
+  if (!canEditCampaigns(context.role)) {
     return NextResponse.json(
       { success: false, error: "Only owners and admins can delete campaigns" },
       { status: 403 }
