@@ -2,6 +2,7 @@ import { z } from "zod";
 import { createBody, editFunnelBody } from "@/lib/agent/automations";
 import { handleAgentRequest, type AgentResponse } from "@/lib/agent/router";
 import type { McpOperation } from "@/lib/crm/mcp";
+import { scenarioLabels, simulateCampaign, type CampaignScenario } from "@/lib/funnels/simulation";
 import { CRM_STAGES } from "@/lib/crm/policy";
 import { crmAction, loadCrmBoard, updateCrm } from "@/lib/crm/store";
 
@@ -72,6 +73,20 @@ export const instagramMcpOperations = [
       if (args.limite) query.limit = String(args.limite);
       return agent(workspaceId, ["logs"], { query });
     }),
+  operation("instagram_simular_campanha",
+    "Simula a entrega do bônus e dos retornos com perfis fictícios. Informe os campos do rascunho ou os do funil consultado.",
+    z.strictObject({
+      cenario: z.enum(Object.keys(scenarioLabels) as [CampaignScenario, ...CampaignScenario[]]),
+      funil: z.strictObject({
+        requireFollow: z.boolean(),
+        openingDmEnabled: z.boolean(),
+        stopOnReply: z.boolean(),
+        steps: z.array(z.object({
+          message: z.string().max(1000), delayMinutes: z.number().int().min(0).max(1440),
+          condition: z.enum(["ALWAYS", "CLICKED", "NOT_CLICKED"]),
+        })).max(3),
+      }),
+    }), true, async (_workspaceId, args) => ok({ etapas: simulateCampaign(args.funil, args.cenario) })),
   operation("instagram_campanha_criar",
     "Cria uma campanha desligada. Configure a mensagem do bônus, o botão de início, a checagem de seguidor e os passos com atraso e condição. Para abrir a janela de novos comentaristas, inclua um botão de interação.",
     z.strictObject({ ...account, campanha: createBody }), false,

@@ -19,6 +19,7 @@ import { useRouter } from "next/navigation";
 import AccountSelect, { type AccountOption } from "@/components/account-select";
 import PostPicker from "@/components/post-picker";
 import CampaignPreview, { type PreviewTab } from "@/components/campaign-preview";
+import CampaignSimulator from "@/components/campaign-simulator";
 import { readCache, writeCache } from "@/lib/client-cache";
 import {
   IMPORT_QUEUE_KEY,
@@ -1443,6 +1444,12 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
             followPromptButtonLabel={followPromptButtonLabel || "estou te seguindo"}
             followUpEnabled={followUpEnabled}
             followUpSteps={steps}
+          />
+          <CampaignSimulator
+            requireFollow={requireFollow}
+            openingDmEnabled={openingDmEnabled}
+            stopOnReply={stopOnReply}
+            steps={followUpEnabled ? steps : []}
           />
         </div>
       </div>
