@@ -77,12 +77,19 @@ export async function POST(request: NextRequest) {
 
   const body = await request.json().catch(() => ({}));
   const instagramAccountId =
-    typeof body.instagramAccountId === "string" ? body.instagramAccountId : null;
+    typeof body.instagramAccountId === "string" ? body.instagramAccountId.trim() : "";
+
+  if (!instagramAccountId) {
+    return NextResponse.json(
+      { success: false, error: "Missing instagramAccountId" },
+      { status: 400 }
+    );
+  }
 
   await prisma.instagramAccount.deleteMany({
     where: {
       workspaceId: context.workspaceId,
-      ...(instagramAccountId ? { id: instagramAccountId } : {}),
+      id: instagramAccountId,
     },
   });
 
