@@ -1,16 +1,20 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 
+import { crmCardHtml, crmCardResource } from "./card";
+
 const MODERN = "2026-07-28";
 const LEGACY = ["2025-11-25", "2025-06-18", "2025-03-26"];
 const SUPPORTED = [MODERN, ...LEGACY];
 const SERVER = { name: "anzol-crm", version: "1.0.0" };
 const TOOL = "crm_resumo";
+const capabilities = { tools: {}, resources: {} };
 const INSTRUCTIONS = "Consulte o CRM do Direct no workspace autorizado. A credencial de operação também permite configurar campanhas, acompanhar retornos e operar o Instagram conectado. Use os comandos de envio e publicação somente quando solicitados pelo usuário.";
 
 
 const tools = [{
   name: TOOL,
-  description: "Mostra leads por etapa, retornos pendentes por status e até dez publicações por volume de leads.",
+  description: "Mostra leads por etapa, retornos pendentes e as origens de leads no Direct.",
+  _meta: { ui: { resourceUri: crmCardResource.uri } },
   inputSchema: { type: "object", properties: {}, additionalProperties: false },
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 }];
@@ -135,18 +139,30 @@ export async function handleCrmMcp(request: Request, config: McpConfig): Promise
   }, { headers });
 
   if (method === "server/discover" && modern) {
-    return reply({ supportedVersions: SUPPORTED, capabilities: { tools: {} }, instructions: INSTRUCTIONS });
+    return reply({ supportedVersions: SUPPORTED, capabilities, instructions: INSTRUCTIONS });
   }
   if (method === "initialize" && !modern) {
     const requested = typeof params?.protocolVersion === "string" ? params.protocolVersion : "";
     return reply({
       protocolVersion: LEGACY.includes(requested) ? requested : LEGACY[0],
-      capabilities: { tools: {} },
+      capabilities,
       serverInfo: SERVER,
       instructions: INSTRUCTIONS,
     });
   }
   if (method === "ping") return reply({});
+  if (method === "resources/list") return reply({ resources: [crmCardResource] });
+  if (method === "resources/read") {
+    if (params?.uri !== crmCardResource.uri) return fail(-32002, "Resource not found");
+    return reply({
+      contents: [{
+        uri: crmCardResource.uri,
+        mimeType: crmCardResource.mimeType,
+        text: crmCardHtml,
+        _meta: { ui: { prefersBorder: false, csp: { connectDomains: [], resourceDomains: [] } } },
+      }],
+    });
+  }
   const operations = canOperate ? config.control?.operations ?? [] : [];
   if (method === "tools/list") {
     return reply({ tools: [...tools, ...operations.map(({ definition }) => definition)] });
@@ -176,9 +192,13 @@ export async function handleCrmMcp(request: Request, config: McpConfig): Promise
 
   try {
     const result = await config.summarize(workspaceId);
+    const structured = record(result);
+    const withLink = structured && config.origin?.startsWith("https://")
+      ? { ...structured, urlCrm: new URL("/crm", config.origin).href }
+      : result;
     return reply({
       content: [{ type: "text", text: JSON.stringify(result) }],
-      structuredContent: result,
+      structuredContent: withLink,
     });
   } catch {
     return reply({

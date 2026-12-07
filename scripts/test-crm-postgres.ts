@@ -234,7 +234,9 @@ type ToolReply = {
     isError?: boolean;
     content?: { text: string }[];
     structuredContent?: unknown;
-    tools?: { name: string }[];
+    tools?: { name: string; _meta?: { ui?: { resourceUri: string } } }[];
+    contents?: { text: string; mimeType: string }[];
+    resources?: { uri: string }[];
   };
   error?: { code: number; message: string };
 };
@@ -248,7 +250,7 @@ async function verifyInstagramMcp() {
 
   const version = "2026-07-28";
   let nextId = 1;
-  async function rpc(secret: string, method: string, params: { name?: string; arguments?: object } = {}) {
+  async function rpc(secret: string, method: string, params: { name?: string; arguments?: object; uri?: string } = {}) {
     const id = nextId++;
     const response = await fetch(url, {
       method: "POST",
@@ -294,6 +296,12 @@ async function verifyInstagramMcp() {
   assert.ok((await rpc(operationToken, "server/discover")).result, "MCP discovery");
   const readList = await rpc(readToken, "tools/list");
   assert.deepEqual(readList.result?.tools?.map(({ name }) => name), ["crm_resumo"]);
+  const uri = readList.result?.tools?.[0]?._meta?.ui?.resourceUri;
+  assert.ok(uri);
+  assert.equal((await rpc(readToken, "resources/list")).result?.resources?.[0]?.uri, uri);
+  const widget = await rpc(readToken, "resources/read", { uri });
+  assert.equal(widget.result?.contents?.[0]?.mimeType, "text/html;profile=mcp-app");
+  assert.match(widget.result?.contents?.[0]?.text ?? "", /ui\/notifications\/tool-result/);
   const operationList = await rpc(operationToken, "tools/list");
   for (const name of [
     "instagram_contas", "instagram_consultar", "instagram_logs", "instagram_responder",
