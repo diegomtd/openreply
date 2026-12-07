@@ -28,7 +28,13 @@ import {
   type InstagramMedia,
 } from "@/lib/meta/client";
 import { decryptToken } from "@/lib/meta/oauth";
-import { createAutomation, listAutomations, setAutomationActive } from "@/lib/agent/automations";
+import {
+  createAutomation,
+  getAutomationFunnel,
+  listAutomations,
+  setAutomationActive,
+  updateAutomationFunnel,
+} from "@/lib/agent/automations";
 import { matchKeywords } from "@/lib/utils/keyword-matcher";
 
 /**
@@ -47,6 +53,7 @@ export type AgentRequest = {
   path: string[];
   query: URLSearchParams;
   body: unknown;
+  workspaceId?: string;
 };
 
 export type AgentResponse = { status: number; body: unknown };
@@ -102,17 +109,17 @@ function accountSummary(a: InstagramAccount) {
   };
 }
 
-function workspaceFilter() {
-  const workspaceId = process.env.OPENREPLY_AGENT_WORKSPACE_ID;
+function workspaceFilter(authorizedWorkspaceId?: string) {
+  const workspaceId = authorizedWorkspaceId ?? process.env.OPENREPLY_AGENT_WORKSPACE_ID;
   return workspaceId ? { workspaceId } : {};
 }
 
 /** Aceita o id interno, o id do Instagram ou o @ da conta. */
-async function findAccount(ref: string) {
+async function findAccount(ref: string, workspaceId: string | undefined) {
   const handle = ref.replace(/^@/, "");
   return prisma.instagramAccount.findFirst({
     where: {
-      ...workspaceFilter(),
+      ...workspaceFilter(workspaceId),
       OR: [
         { id: ref },
         { instagramId: ref },
@@ -486,12 +493,12 @@ async function discoverProfile(
   });
 }
 
-async function listLogs(query: URLSearchParams) {
+async function listLogs(query: URLSearchParams, workspaceId: string | undefined) {
   const since = query.get("since");
   const sinceDate = since ? new Date(since) : null;
   const logs = await prisma.dmLog.findMany({
     where: {
-      ...workspaceFilter(),
+      ...workspaceFilter(workspaceId),
       ...(sinceDate && !Number.isNaN(sinceDate.getTime())
         ? { createdAt: { gte: sinceDate } }
         : {}),
@@ -590,27 +597,27 @@ async function publishLimit(account: InstagramAccount, token: string) {
 }
 
 export async function handleAgentRequest(req: AgentRequest): Promise<AgentResponse> {
-  const { method, path, query, body } = req;
+  const { method, path, query, body, workspaceId } = req;
   const [root, accountRef, resource, id, action] = path;
 
   try {
     if (method === "GET" && root === "accounts" && path.length === 1) {
       const accounts = await prisma.instagramAccount.findMany({
-        where: workspaceFilter(),
+        where: workspaceFilter(workspaceId),
         orderBy: { connectedAt: "asc" },
       });
       return ok({ accounts: accounts.map(accountSummary) });
     }
 
     if (method === "GET" && root === "logs" && path.length === 1) {
-      return await listLogs(query);
+      return await listLogs(query, workspaceId);
     }
 
     if (root !== "accounts" || !accountRef || !resource) {
       return fail(404, "Not found.");
     }
 
-    const account = await findAccount(decodeURIComponent(accountRef));
+    const account = await findAccount(decodeURIComponent(accountRef), workspaceId);
     if (!account) return fail(404, `Account not found: ${accountRef}`);
     if (account.tokenInvalidAt) {
       return fail(
@@ -629,6 +636,10 @@ export async function handleAgentRequest(req: AgentRequest): Promise<AgentRespon
     if (resource === "automations") {
       if (method === "GET" && !id) return await listAutomations(account);
       if (method === "POST" && !id) return await createAutomation(account, body);
+      if (method === "GET" && id && !action) return await getAutomationFunnel(account, decodeURIComponent(id));
+      if (method === "POST" && id && action === "funnel") {
+        return await updateAutomationFunnel(account, decodeURIComponent(id), body);
+      }
       if (method === "POST" && id && (action === "pause" || action === "activate")) {
         return await setAutomationActive(account, decodeURIComponent(id), action === "activate");
       }

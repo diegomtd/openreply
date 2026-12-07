@@ -5,7 +5,8 @@ const LEGACY = ["2025-11-25", "2025-06-18", "2025-03-26"];
 const SUPPORTED = [MODERN, ...LEGACY];
 const SERVER = { name: "anzol-crm", version: "1.0.0" };
 const TOOL = "crm_resumo";
-const INSTRUCTIONS = "Consulte os totais do CRM do Direct e as publicações de origem. Os dados pertencem ao workspace autorizado. Use os totais para explicar oportunidades e tarefas de retorno.";
+const INSTRUCTIONS = "Consulte o CRM do Direct no workspace autorizado. A credencial de operação também permite configurar campanhas, acompanhar retornos e operar o Instagram conectado. Use os comandos de envio e publicação somente quando solicitados pelo usuário.";
+
 
 const tools = [{
   name: TOOL,
@@ -51,8 +52,19 @@ async function readBody(request: Request): Promise<unknown> {
   return JSON.parse(text + decoder.decode());
 }
 
+export type McpOperation = {
+  definition: {
+    name: string;
+    description: string;
+    inputSchema: object;
+    annotations: { readOnlyHint: boolean; openWorldHint: boolean };
+  };
+  run: (workspaceId: string, args: Record<string, unknown>) => Promise<{ status: number; body: unknown }>;
+};
+
 type McpConfig = {
   token?: string;
+  control?: { token?: string; operations: McpOperation[] };
   workspaceId?: string;
   origin?: string;
   summarize: (workspaceId: string) => Promise<unknown>;
@@ -68,10 +80,15 @@ export async function handleCrmMcp(request: Request, config: McpConfig): Promise
     return new Response(null, { status: 403, headers });
   }
   const workspaceId = config.workspaceId?.trim();
-  if (!workspaceId || !config.token || config.token.length < 32) {
+  const readToken = config.token && config.token.length >= 32 ? config.token : undefined;
+  const secret = config.control?.token;
+  const controlToken = secret && secret.length >= 32 && secret !== config.token ? secret : undefined;
+  if (!workspaceId || (!readToken && !controlToken)) {
     return new Response(null, { status: 503, headers });
   }
-  if (!isAuthorized(request.headers.get("authorization"), config.token)) {
+  const authorization = request.headers.get("authorization");
+  const canOperate = Boolean(controlToken && isAuthorized(authorization, controlToken));
+  if (!canOperate && !(readToken && isAuthorized(authorization, readToken))) {
     return new Response(null, { status: 401, headers: { ...headers, "WWW-Authenticate": "Bearer realm=\"Anzol CRM\"" } });
   }
   if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
@@ -130,10 +147,30 @@ export async function handleCrmMcp(request: Request, config: McpConfig): Promise
     });
   }
   if (method === "ping") return reply({});
-  if (method === "tools/list") return reply({ tools });
+  const operations = canOperate ? config.control?.operations ?? [] : [];
+  if (method === "tools/list") {
+    return reply({ tools: [...tools, ...operations.map(({ definition }) => definition)] });
+  }
   if (method !== "tools/call") return fail(-32601, "Method not found", modern ? 404 : 200);
   const args = record(params?.arguments);
-  if (params?.name !== TOOL || (params.arguments !== undefined && (!args || Object.keys(args).length))) {
+  if (params?.arguments !== undefined && !args) return fail(-32602, "Invalid tool arguments");
+
+  const operation = operations.find(({ definition }) => definition.name === params?.name);
+  if (operation) {
+    try {
+      const { status, body } = await operation.run(workspaceId, args ?? {});
+      const content = [{ type: "text", text: JSON.stringify(body) }];
+      return status >= 400
+        ? reply({ isError: true, content })
+        : reply({ content, structuredContent: body });
+    } catch {
+      return reply({
+        isError: true,
+        content: [{ type: "text", text: "Não foi possível concluir o comando do Anzol agora." }],
+      });
+    }
+  }
+  if (params?.name !== TOOL || (args && Object.keys(args).length)) {
     return fail(-32602, "Invalid tool name or arguments");
   }
 

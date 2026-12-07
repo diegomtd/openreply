@@ -106,6 +106,7 @@ export interface WebhookPostbackEvent {
   userId: string;
   payload: string;
   mid?: string;
+  sentAtMs?: number;
 }
 
 export interface WebhookReadEvent {
@@ -186,6 +187,7 @@ export function parsePostbackEvents(
         userId,
         payload: postbackPayload,
         mid: messaging.postback?.mid,
+        ...(typeof messaging.timestamp === "number" ? { sentAtMs: messaging.timestamp } : {}),
       });
     }
   }

@@ -57,3 +57,46 @@ describe("MCP de leitura do Anzol", () => {
     expect((await wrong.json()).error.code).toBe(-32020);
   });
 });
+
+describe("MCP Instagram operation credentials", () => {
+  it("keeps commands private to the control token and passes the server workspace", async () => {
+    const controlToken = "operation-credential-".repeat(3);
+    const run = vi.fn().mockResolvedValue({ status: 200, body: { saved: true } });
+    const config = {
+      token, workspaceId, origin, summarize: vi.fn(),
+      control: {
+        token: controlToken,
+        operations: [{
+          definition: {
+            name: "instagram_campanha_criar",
+            description: "Criar campanha",
+            inputSchema: { type: "object" },
+            annotations: { readOnlyHint: false, openWorldHint: true },
+          },
+          run,
+        }],
+      },
+    };
+    const request = (secret: string, method: string, params?: object) => new Request(origin + "/api/mcp", {
+      method: "POST",
+      headers: { authorization: "Bearer " + secret, "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    });
+    const names = async (secret: string) => {
+      const response = await handleCrmMcp(request(secret, "tools/list"), config);
+      const { result } = await response.json();
+      return result.tools.map((tool: { name: string }) => tool.name);
+    };
+    expect(await names(token)).toEqual(["crm_resumo"]);
+    expect(await names(controlToken)).toContain("instagram_campanha_criar");
+
+    const params = { name: "instagram_campanha_criar", arguments: { conta: "@loja" } };
+    const denied = await handleCrmMcp(request(token, "tools/call", params), config);
+    expect((await denied.json()).error.code).toBe(-32602);
+    expect(run).not.toHaveBeenCalled();
+
+    const accepted = await handleCrmMcp(request(controlToken, "tools/call", params), config);
+    expect((await accepted.json()).result.structuredContent).toEqual({ saved: true });
+    expect(run).toHaveBeenCalledWith(workspaceId, { conta: "@loja" });
+  });
+});

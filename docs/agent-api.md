@@ -50,7 +50,9 @@ Precisa da permissão `instagram_business_content_publish` no app da Meta e a co
 
 ### Automações pelo agente
 
-Nasce desligada e marcada "Criada pelo agente"; quem liga é o dono no painel, a não ser que `OPENREPLY_AGENT_CAN_ACTIVATE=1`. Só gatilho de comentário em post específico ou no próximo Reel; sem "qualquer palavra", "qualquer post", gatilho de DM/story ou frequência "sempre". Palavra-chave que outra automação ativa já usa no mesmo post volta 409. Apagar não existe aqui.
+A campanha nasce desligada e marcada "Criada pelo agente". A ativação pelo agente usa `OPENREPLY_AGENT_CAN_ACTIVATE=1`. Escolha um post específico, o próximo Reel, ou ligue `dmTrigger`, `storyReplyTrigger` ou `storyMentionTrigger`. Palavra-chave que outra automação ativa usa no mesmo post volta 409.
+
+Use `GET /api/agent/v1/accounts/:conta/automations/:id` para consultar o funil e `POST /api/agent/v1/accounts/:conta/automations/:id/funnel` para alterar a abertura, o requisito de seguir, a mensagem de confirmação, `steps` e `stopOnReply`. Quando enviada, a lista de passos substitui a sequência anterior.
 
 ### Radar (business discovery)
 

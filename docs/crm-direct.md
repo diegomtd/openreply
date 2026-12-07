@@ -53,11 +53,28 @@ tarefa. Uma falha ambígua fica para conferência. Um intervalo permanece entre
 a verificação local e a chamada à Meta. A política de entrega da Meta vale
 na rede.
 
-A entrega real usa o conector direto da Meta já usado pela caixa de entrada.
-Para a Easy Coexistence, confirme um endpoint independente de gatilho, autenticação
-por cliente, ID de aceite e regras de janela com um Instagram de teste. A Partner
-API consultada descreve respostas reativas. O CRM pode manter tarefas humanas
-enquanto a capacidade de envio agendado do fornecedor é validada.
+A entrega implementada usa o conector direto da Meta. O follow-up da campanha
+é enfileirado após o aceite do bônus e usa a data da interação do seguidor no
+webhook. Comentário, recibo de leitura e clique em URL não abrem a janela.
+Use passos condicionais de clique quando a mensagem precisar perguntar
+se a pessoa conseguiu acessar o material.
+
+### Compatibilidade com a EasyCoexistence
+
+| Função do Instagram | Cobertura documentada pela EasyCoexistence |
+| --- | --- |
+| Conexão, comentário, palavra-chave e post específico | Partner API, eventos de comentário e automações com filtro por publicação. |
+| Direct, resposta pública, primeira resposta privada e Stories | Mensagens, respostas a comentários e encaminhamento de eventos de Stories. Confirmar com um perfil do piloto os gatilhos de resposta e menção em Story. |
+| Esperar e retomar dentro da janela | A automação do fornecedor documenta espera e verificação da janela. Seu MCP documenta envio de DM a quem enviou mensagem nas últimas 24 horas. Validar envio agendado pelo Anzol, com a credencial de integração do cliente e um ID de aceite. |
+| Botão inicial e botão de confirmação | Encaminha toques de respostas rápidas. Os botões de postback usados pelo Anzol exigem adaptação. |
+| Confirmar que a pessoa segue antes de liberar o bônus | A Meta documenta `is_user_follow_business` após consentimento. A exposição desse campo pela Partner API precisa de confirmação do fornecedor. |
+| Links rastreados, ramificação por clique, CRM e tarefas | As regras e o histórico rodam no Anzol. O transporte dos links e os eventos da conexão precisam passar no teste de ponta a ponta. |
+| Publicações e métricas | O MCP da Easy documenta publicação, leitura de posts e insights. |
+
+[Partner API para DMs](https://easycoexistence.com/pt/docs/platforms/instagram-dm-api) ·
+[Eventos de botão](https://easycoexistence.com/pt/docs/instagram/webhook-messaging-postbacks) ·
+[MCP da Easy](https://easycoexistence.com/pt/docs/mcp) ·
+[Consulta de perfil da Meta](https://developers.facebook.com/documentation/business-messaging/instagram-messaging/features/user-profile)
 
 ## MCP para Codex
 
@@ -97,6 +114,22 @@ Codex ou por um plugin do ChatGPT também precisa ser testada na instalação em
 que será usada. No ambiente legado de Codex Cloud, Secrets só estão disponíveis
 na fase de setup. Use a configuração do seu ambiente para credenciais válidas
 na fase apropriada. O bearer de homologação não é OAuth de integração pública.
+
+### Comandos do Instagram
+
+A credencial `ANZOL_MCP_TOKEN` acessa `crm_resumo`. Configure uma chave de
+operação dedicada em `ANZOL_MCP_CONTROL_TOKEN` para gerenciar campanhas,
+consultar posts, comentários, Direct, métricas e logs, operar leads e
+agendar retornos. Os comandos usam o `ANZOL_MCP_WORKSPACE_ID` fixado
+no servidor. A criação de campanha gera um rascunho desligado. A ativação e
+a publicação respeitam `OPENREPLY_AGENT_CAN_ACTIVATE` e
+`OPENREPLY_AGENT_CAN_PUBLISH`, respectivamente.
+
+`instagram_campanha_editar_funil` muda a abertura, a exigência de seguir
+e os passos, com tempo e condição por passo. A sequência pode continuar após
+o clique, lembrar quem deixou o link sem abrir ou perguntar se o bônus funcionou.
+Use `instagram_consultar` com recurso `automations` e o ID da campanha para
+revisar a configuração.
 
 ## Aceite do piloto
 

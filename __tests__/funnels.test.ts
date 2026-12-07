@@ -38,6 +38,17 @@ describe("decideSequenceStep", () => {
     ).toEqual({ action: "send" });
   });
 
+  it("uses the actual button event as the start of the window", () => {
+    const input = {
+      condition: "ALWAYS", clicked: false, stopOnReply: true,
+      chainStartedAt: ago(1), lastInboundAt: null, now,
+    } as const;
+    expect(decideSequenceStep({ ...input, interactionAt: ago(23) })).toEqual({ action: "send" });
+    expect(decideSequenceStep({ ...input, interactionAt: ago(24) })).toEqual({ action: "stop", reason: "window_closed" });
+    expect(decideSequenceStep({ ...input, interactionAt: ago(-1) })).toEqual({ action: "stop", reason: "window_closed" });
+    expect(decideSequenceStep(input)).toEqual({ action: "stop", reason: "window_closed" });
+  });
+
   it("skips NOT_CLICKED for a clicker and CLICKED for a non-clicker", () => {
     const base = { stopOnReply: false, chainStartedAt: ago(1), lastInboundAt: ago(1), now };
     expect(decideSequenceStep({ ...base, condition: "NOT_CLICKED", clicked: true })).toEqual({ action: "skip", reason: "condition" });
@@ -46,10 +57,10 @@ describe("decideSequenceStep", () => {
     expect(decideSequenceStep({ ...base, condition: "CLICKED", clicked: true })).toEqual({ action: "send" });
   });
 
-  it("lets Meta decide for legacy jobs with no reference time", () => {
+  it("stops legacy jobs with no verified inbound interaction", () => {
     expect(
       decideSequenceStep({ condition: "ALWAYS", clicked: false, stopOnReply: true, chainStartedAt: null, lastInboundAt: null, now })
-    ).toEqual({ action: "send" });
+    ).toEqual({ action: "stop", reason: "window_closed" });
   });
 });
 

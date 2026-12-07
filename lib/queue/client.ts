@@ -42,6 +42,7 @@ export interface ProcessPostbackJob {
   userId: string;
   payload: string;
   mid?: string;
+  sentAtMs?: number;
   fallback?: boolean;
 }
 
@@ -58,8 +59,12 @@ export interface ProcessFollowUpJob {
   automationId: string;
   commenterName?: string | null;
   stepOrder?: number;
-  /** ISO de quando o link saiu; base da janela de 24h e do "parar se responder". */
+  /** Id da versão do passo agendado. Jobs legados só tinham a ordem. */
+  stepId?: string;
+  /** ISO de quando o bônus saiu, usado para identificar respostas posteriores. */
   chainStartedAt?: string | null;
+  /** ISO de um toque elegível recebido pelo webhook, quando houve botão. */
+  interactionAt?: string | null;
 }
 
 // An inbound message from a user — a plain DM, a reply to one of the account's

@@ -27,6 +27,15 @@ const normalizeKeyword = (k: string) => stripSpecialCharacters(k).toLowerCase();
 
 const MARCA = "Criada pelo agente";
 
+const sequenceSteps = z.array(z.object({
+  message: z.string().trim().min(1).max(1000),
+  delayMinutes: z.number().int().min(0).max(1440).optional().default(0),
+  condition: z.enum(["ALWAYS", "NOT_CLICKED", "CLICKED"]).optional().default("ALWAYS"),
+})).max(3).refine(
+  (steps) => steps.reduce((total, step) => total + step.delayMinutes, 0) <= 1440,
+  "A soma dos atrasos do funil passa de 24h (janela de mensagens do Instagram)."
+);
+
 export const createBody = z
   .object({
     name: z.string().trim().min(1).max(100),
@@ -51,29 +60,20 @@ export const createBody = z
     openingDmMessage: z.string().trim().max(1000).optional().nullable(),
     openingDmButtonLabel: z.string().trim().max(20).optional().nullable(),
     sendFrequency: z.enum(["ONCE_PER_CONTACT", "ONCE_PER_POST"]).optional().default("ONCE_PER_CONTACT"),
-    steps: z
-      .array(
-        z.object({
-          message: z.string().trim().min(1).max(1000),
-          delayMinutes: z.number().int().min(0).max(1440).optional().default(0),
-          condition: z.enum(["ALWAYS", "NOT_CLICKED", "CLICKED"]).optional().default("ALWAYS"),
-        })
-      )
-      .max(3)
-      .optional()
-      .default([]),
+    steps: sequenceSteps.optional().default([]),
     stopOnReply: z.boolean().optional().default(true),
     /** Também dispara quando a pessoa manda a palavra-chave no direct (estilo ManyChat). */
     dmTrigger: z.boolean().optional().default(false),
-  })
-  .refine((d) => d.steps.reduce((t, s) => t + s.delayMinutes, 0) <= 1440, {
-    message: "A soma dos atrasos do funil passa de 24h (janela de mensagens do Instagram).",
+    storyReplyTrigger: z.boolean().optional().default(false),
+    storyMentionTrigger: z.boolean().optional().default(false),
   })
   .refine((d) => !d.extraLinks.length || Boolean(d.linkUrl), {
     message: "extraLinks precisa de linkUrl (o primeiro botão).",
   })
-  .refine((d) => Boolean(d.postId) !== d.pendingNextReel, {
-    message: "Informe postId OU pendingNextReel=true (um dos dois).",
+  .refine((d) => !(d.postId && d.pendingNextReel) && (
+    d.postId || d.pendingNextReel || d.dmTrigger || d.storyReplyTrigger || d.storyMentionTrigger
+  ), {
+    message: "Escolha um post, o próximo Reel, um gatilho de Direct ou um gatilho de Story.",
   })
   .refine((d) => !d.openingDmMessage === !d.openingDmButtonLabel, {
     message: "openingDmMessage e openingDmButtonLabel vão juntos.",
@@ -186,7 +186,7 @@ export async function createAutomation(account: InstagramAccount, body: unknown)
     where: { instagramAccountId: account.id, isActive: true },
     select: { name: true, postId: true, matchAnyPost: true, matchAnyWord: true, keywords: true },
   });
-  const conflicts = keywordConflicts(d.keywords, postId, active);
+  const conflicts = postId || d.pendingNextReel ? keywordConflicts(d.keywords, postId, active) : [];
   if (conflicts.length) return fail(409, `Palavra-chave em uso: ${conflicts.join("; ")}.`);
 
   const base = Date.now();
@@ -216,6 +216,8 @@ export async function createAutomation(account: InstagramAccount, body: unknown)
       sendFrequency: d.sendFrequency,
       stopOnReply: d.stopOnReply,
       dmTriggerEnabled: d.dmTrigger,
+      storyReplyTriggerEnabled: d.storyReplyTrigger,
+      storyMentionTriggerEnabled: d.storyMentionTrigger,
       ...(d.steps.length
         ? { steps: { create: d.steps.map((st, i) => ({ order: i + 1, message: st.message, delayMinutes: st.delayMinutes, condition: st.condition })) } }
         : {}),
@@ -249,7 +251,7 @@ export async function setAutomationActive(account: InstagramAccount, automationI
   }
   const found = await prisma.automation.findFirst({ where: { id: automationId, instagramAccountId: account.id } });
   if (!found) return fail(404, `Automation not found: ${automationId}`);
-  if (active) {
+  if (active && (found.postId || found.pendingNextReel || found.matchAnyPost)) {
     const others = await prisma.automation.findMany({
       where: { instagramAccountId: account.id, isActive: true, id: { not: found.id } },
       select: { name: true, postId: true, matchAnyPost: true, matchAnyWord: true, keywords: true },
@@ -259,4 +261,87 @@ export async function setAutomationActive(account: InstagramAccount, automationI
   }
   const updated = await prisma.automation.update({ where: { id: found.id }, data: { isActive: active } });
   return ok({ automation: summary(updated) });
+}
+
+export const editFunnelBody = z.strictObject({
+  requireFollow: z.boolean().optional(),
+  followPromptMessage: z.string().trim().min(1).max(1000).optional(),
+  followPromptButtonLabel: z.string().trim().min(1).max(20).optional(),
+  openingDmMessage: z.string().trim().min(1).max(1000).nullable().optional(),
+  openingDmButtonLabel: z.string().trim().min(1).max(20).nullable().optional(),
+  steps: sequenceSteps.optional(),
+  stopOnReply: z.boolean().optional(),
+});
+
+const funnelFields = {
+  id: true,
+  name: true,
+  isActive: true,
+  postId: true,
+  pendingNextReel: true,
+  dmTriggerEnabled: true,
+  storyReplyTriggerEnabled: true,
+  storyMentionTriggerEnabled: true,
+  keywords: true,
+  dmMessage: true,
+  openingDmEnabled: true,
+  openingDmMessage: true,
+  openingDmButtonLabel: true,
+  requireFollow: true,
+  followPromptMessage: true,
+  followPromptButtonLabel: true,
+  stopOnReply: true,
+  steps: {
+    orderBy: { order: "asc" as const },
+    select: { order: true, message: true, delayMinutes: true, condition: true },
+  },
+} as const;
+
+function automationScope(account: InstagramAccount, id: string) {
+  return { id, instagramAccountId: account.id, workspaceId: account.workspaceId };
+}
+
+export async function getAutomationFunnel(account: InstagramAccount, id: string): Promise<Result> {
+  const automation = await prisma.automation.findFirst({
+    where: automationScope(account, id),
+    select: funnelFields,
+  });
+  return automation ? ok({ automation }) : fail(404, "Campanha não encontrada.");
+}
+
+export async function updateAutomationFunnel(
+  account: InstagramAccount, id: string, body: unknown
+): Promise<Result> {
+  const parsed = editFunnelBody.safeParse(body);
+  if (!parsed.success || !Object.keys(parsed.data).length) {
+    return fail(400, "Informe as alterações do funil.");
+  }
+  const where = automationScope(account, id);
+  const current = await prisma.automation.findFirst({ where, select: funnelFields });
+  if (!current) return fail(404, "Campanha não encontrada.");
+  const { steps, ...config } = parsed.data;
+  const updated = { ...current, ...config };
+  const openingChanged = config.openingDmMessage !== undefined || config.openingDmButtonLabel !== undefined;
+  if (openingChanged && Boolean(updated.openingDmMessage) !== Boolean(updated.openingDmButtonLabel)) {
+    return fail(400, "A DM de abertura precisa de mensagem e rótulo do botão.");
+  }
+  if (updated.requireFollow && !(updated.followPromptMessage && updated.followPromptButtonLabel)) {
+    return fail(400, "Preencha a mensagem e o botão da confirmação de seguidor.");
+  }
+
+  const automation = await prisma.automation.update({
+    where,
+    data: {
+      ...config,
+      ...(openingChanged ? { openingDmEnabled: Boolean(updated.openingDmMessage) } : {}),
+      ...(steps ? {
+        steps: {
+          deleteMany: {},
+          create: steps.map((step, i) => ({ ...step, order: i + 1 })),
+        },
+      } : {}),
+    },
+    select: funnelFields,
+  });
+  return ok({ automation });
 }

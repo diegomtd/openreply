@@ -140,13 +140,14 @@ export async function POST(request: NextRequest) {
           userId: event.userId,
           payload: event.payload,
           mid: event.mid,
+          sentAtMs: event.sentAtMs,
         },
         {
-          // BullMQ forbids ":" in custom job ids, and the payload is
-          // "reveal:<id>", so build with underscores and strip any colons.
-          jobId: `postback_${event.instagramAccountId}_${event.userId}_${(
-            event.mid ?? event.payload
-          ).replace(/:/g, "_")}`,
+          // A new tap on the same message can recheck a follow. A replay of
+          // the same webhook keeps the same job id.
+          jobId: `postback_${event.instagramAccountId}_${event.userId}_${Buffer.from(
+            JSON.stringify([event.mid ?? null, event.payload, event.sentAtMs ?? null])
+          ).toString("base64url")}`,
         }
       );
     }
