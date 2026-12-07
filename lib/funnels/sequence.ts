@@ -6,9 +6,8 @@ import { MESSAGING_WINDOW_HOURS } from "@/lib/broadcast/window";
  * Regras da Meta que isto respeita (conferidas em 04/11/2026 na documentação
  * de Instagram Messaging):
  * - Só dá para mandar mensagem dentro de 24h da última interação da pessoa.
- *   A sequência só começa depois de um toque no botão ou de uma DM dela, então
- *   a janela abre no início da cadeia (`chainStartedAt`) e é renovada a cada
- *   mensagem nova dela (`lastInboundAt`).
+ *   Use apenas o instante registrado da interação da pessoa (`lastInboundAt`);
+ *   iniciar uma cadeia ou enviar um link não comprova abertura de janela.
  * - Fora da janela não existe envio automatizado legal no Instagram (a tag
  *   HUMAN_AGENT é só para humano). Então janela fechada encerra a cadeia sem
  *   nem chamar a API.
@@ -52,11 +51,16 @@ export function decideSequenceStep(input: StepDecisionInput): StepDecision {
     return { action: "stop", reason: "replied" };
   }
 
-  // Janela: conta a partir da interação mais recente que conhecemos. Sem
-  // nenhuma referência (job antigo e contato sem registro), deixa a Meta
-  // decidir, como era antes.
-  const opened = Math.max(started ?? -Infinity, inbound ?? -Infinity);
-  if (Number.isFinite(opened) && now.getTime() > opened + MESSAGING_WINDOW_HOURS * MS_PER_HOUR) {
+  // O horário de início é um envio do negócio, não prova de interação.
+  // Sem interação registrada, ou com data inválida/futura, a sequência para.
+  const nowMs = now.getTime();
+  if (
+    inbound === null ||
+    !Number.isFinite(inbound) ||
+    !Number.isFinite(nowMs) ||
+    inbound > nowMs ||
+    nowMs >= inbound + MESSAGING_WINDOW_HOURS * MS_PER_HOUR
+  ) {
     return { action: "stop", reason: "window_closed" };
   }
 

@@ -46,11 +46,32 @@ describe("decideSequenceStep", () => {
     expect(decideSequenceStep({ ...base, condition: "CLICKED", clicked: true })).toEqual({ action: "send" });
   });
 
-  it("lets Meta decide for legacy jobs with no reference time", () => {
+  it("stops legacy jobs with no recorded interaction", () => {
     expect(
       decideSequenceStep({ condition: "ALWAYS", clicked: false, stopOnReply: true, chainStartedAt: null, lastInboundAt: null, now })
-    ).toEqual({ action: "send" });
+    ).toEqual({ action: "stop", reason: "window_closed" });
   });
+
+  it("does not open a window from the time the business sent a link", () => {
+    expect(
+      decideSequenceStep({ condition: "ALWAYS", clicked: false, stopOnReply: false, chainStartedAt: ago(1), lastInboundAt: null, now })
+    ).toEqual({ action: "stop", reason: "window_closed" });
+  });
+
+  it("does not extend an expired interaction using the business send time", () => {
+    expect(
+      decideSequenceStep({ condition: "ALWAYS", clicked: false, stopOnReply: false, chainStartedAt: ago(1), lastInboundAt: ago(25), now })
+    ).toEqual({ action: "stop", reason: "window_closed" });
+  });
+
+  it.each([new Date("invalid"), new Date(now.getTime() + H)])(
+    "stops when the recorded interaction date is invalid or in the future",
+    (lastInboundAt) => {
+      expect(
+        decideSequenceStep({ condition: "ALWAYS", clicked: false, stopOnReply: false, chainStartedAt: ago(1), lastInboundAt, now })
+      ).toEqual({ action: "stop", reason: "window_closed" });
+    }
+  );
 });
 
 describe("FUNNEL_STRATEGIES", () => {
