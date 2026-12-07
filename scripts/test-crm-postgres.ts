@@ -63,8 +63,9 @@ async function verifyBoardFilters(assigneeId: string, now: Date) {
   console.log("CRM: filtros conferidos por perfil, etapa e workspace.");
 }
 
-async function verifyBoardPage(email: string, password: string) {
-  const origin = "http://127.0.0.1:3000";
+const origin = "http://127.0.0.1:3000";
+
+async function signInFixture(email: string, password: string) {
   const csrf = await fetch(origin + "/api/auth/csrf");
   assert.equal(csrf.status, 200);
   const { csrfToken } = await csrf.json() as { csrfToken: string };
@@ -78,9 +79,14 @@ async function verifyBoardPage(email: string, password: string) {
   const session = login.headers.getSetCookie().find((cookie) => cookie.startsWith("authjs.session-token="));
   assert.ok(session, "The fixture user must be able to sign in using the existing password login");
 
+  return session.split(";", 1)[0];
+}
+
+async function verifyBoardPage(email: string, password: string) {
+  const cookie = await signInFixture(email, password);
   const params = new URLSearchParams({ conta: main.account, etapa: "PROPOSAL", pendencia: "review" });
   const response = await fetch(origin + "/crm?" + params, {
-    redirect: "manual", headers: { cookie: session.split(";", 1)[0] },
+    redirect: "manual", headers: { cookie },
   });
   assert.equal(response.status, 200);
   const html = await response.text();
@@ -89,6 +95,105 @@ async function verifyBoardPage(email: string, password: string) {
   assert.ok(!html.includes("crm-extra-review"), "A lead from a different profile must stay out of the filtered page");
   assert.ok(!html.includes(main.contact), "A lead in another stage must stay out of the filtered page");
   console.log("CRM: página autenticada exibiu apenas os leads do perfil e da etapa selecionados.");
+}
+
+async function verifyPlatform(ownerEmail: string, ownerPassword: string) {
+  const operator = await prisma.user.create({
+    data: {
+      id: "crm-ci-platform-operator", name: "Operador fictício",
+      email: "operador-ci@example.com", passwordHash: await hashPassword(ownerPassword),
+    },
+  });
+  const account = await prisma.user.create({
+    data: {
+      id: "crm-ci-member", name: "Membro fictício",
+      email: "membro-ci@example.com", passwordHash: await hashPassword(ownerPassword),
+      workspaceMembers: { create: { workspaceId: main.workspace, role: "MEMBER" } },
+    },
+  });
+  const owner = await signInFixture(ownerEmail, ownerPassword);
+  const member = await signInFixture(account.email!, ownerPassword);
+  const cookie = await signInFixture(operator.email!, ownerPassword);
+  const fromBrowser = (path: string, session = cookie) => fetch(origin + path, {
+    headers: { cookie: session },
+    redirect: "manual",
+  });
+  const forbidden = await fromBrowser("/admin", owner);
+  assert.ok(![...forbidden.headers].some(([, value]) => value.includes("Admin do Anzol")));
+  assert.ok(!(await forbidden.text()).includes(operator.email!), "Workspace owners must not see platform users");
+
+  async function memberApi(session: string, path: string, action: "GET" | "POST", data?: object) {
+    return fetch(origin + "/api/workspace/members" + path, {
+      method: action,
+      headers: { cookie: session, ...(data ? { "content-type": "application/json" } : {}) },
+      ...(data ? { body: JSON.stringify(data) } : {}),
+    });
+  }
+  assert.equal((await memberApi(owner, "/direct-access", "POST", { email: account.email })).status, 409);
+  assert.equal((await memberApi(owner, "", "POST", { email: "invite-ficticio@example.com" })).status, 200);
+  const members = await (await memberApi(member, "", "GET")).json() as { data: { invitations: unknown[] } };
+  assert.deepEqual(members.data.invitations, []);
+
+  async function adminHtml(query: string) {
+    const response = await fromBrowser("/admin" + query);
+    assert.equal(response.status, 200);
+    const html = await response.text();
+    assert.ok(html.includes("Admin do Anzol"));
+    return html;
+  }
+  async function submit(html: string, marker: string, fields: Record<string, string>) {
+    const form = [...html.matchAll(/<form\b[^>]*>[\s\S]*?<\/form>/g)]
+      .map(([markup]) => markup).find((markup) => markup.includes(marker));
+    const action = form?.match(/name="(\$ACTION_ID_[^"]+)"/)?.[1];
+    assert.ok(action, "A rendered admin form must have a valid action");
+    const request = new FormData();
+    request.set(action, "");
+    for (const [key, value] of Object.entries(fields)) request.set(key, value);
+    const response = await fetch(origin + "/admin", {
+      method: "POST", headers: { cookie, origin }, body: request, redirect: "manual",
+    });
+    assert.equal(response.status, 303);
+    assert.match(response.headers.get("location") ?? "", /result=saved/);
+  }
+  const userFilter = "?q=" + encodeURIComponent(account.email!);
+  let admin = await adminHtml(userFilter);
+  assert.ok(admin.includes(account.email!));
+  await submit(admin, "Salvar nome", { userId: account.id, name: "Membro piloto" });
+  assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: account.id } })).name, "Membro piloto");
+  const membership = await prisma.workspaceMember.findUniqueOrThrow({
+    where: { workspaceId_userId: { workspaceId: main.workspace, userId: account.id } },
+  });
+  await submit(admin, "Salvar papel", { memberId: membership.id, from: "MEMBER", role: "ADMIN" });
+  assert.equal((await prisma.workspaceMember.findUniqueOrThrow({ where: { id: membership.id } })).role, "ADMIN");
+  await submit(admin, "Suspender acesso", { userId: account.id, change: "suspend" });
+  const revoked = await (await fromBrowser("/api/auth/session", member)).json();
+  assert.ok(!revoked?.user);
+  admin = await adminHtml(userFilter);
+  await submit(admin, "Reativar acesso", { userId: account.id, change: "resume" });
+  const oldSession = await (await fromBrowser("/api/auth/session", member)).json();
+  assert.ok(!oldSession?.user);
+  await signInFixture(account.email!, ownerPassword);
+
+  const dateInBrasilia = (offsetMinutes: number) =>
+    new Date(Date.now() + (offsetMinutes - 3 * 60) * 60_000).toISOString().slice(0, 16);
+  const title = "Oferta fictícia para o workspace de teste";
+  await submit(admin, "Salvar rascunho", {
+    title, message: "Conteúdo fictício", href: "/dashboard", workspaceId: main.workspace,
+    startsAt: dateInBrasilia(-5), endsAt: dateInBrasilia(20),
+  });
+  const offer = await prisma.platformOffer.findFirstOrThrow({ where: { title } });
+  assert.equal(offer.enabled, false);
+  const dashboard = async () => (await fromBrowser("/dashboard", owner)).text();
+  assert.ok(!(await dashboard()).includes(title));
+  admin = await adminHtml("");
+  await submit(admin, ">Publicar<", { offerId: offer.id, change: "publish" });
+  assert.ok((await dashboard()).includes(title));
+  assert.ok(!(await (await fromBrowser("/dashboard")).text()).includes(title));
+  admin = await adminHtml("");
+  await submit(admin, ">Pausar<", { offerId: offer.id, change: "pause" });
+  assert.ok(!(await dashboard()).includes(title));
+  assert.equal(await prisma.platformAuditEvent.count({ where: { actorUserId: operator.id } }), 7);
+  console.log("Admin: autorização, auditoria, revogação de sessão e oferta por workspace conferidas.");
 }
 
 type ToolReply = {
@@ -311,6 +416,7 @@ async function verify() {
   await verifyBoardFilters(user.id, now);
   await verifyBoardPage(email, password);
   await verifyInstagramMcp();
+  await verifyPlatform(email, password);
 
   const report = await crmSummary(main.workspace);
   assert.deepEqual(report.publicacoes, [{ idPublicacao: "reel-do-piloto", leads: 1 }]);

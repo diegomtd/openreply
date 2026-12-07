@@ -19,6 +19,8 @@ model User {
   /// do link mágico. Nulo é o normal: a maioria só usa o link por e-mail. Nunca
   /// grave a senha em texto puro aqui nem em lugar nenhum.
   passwordHash  String?
+  suspendedAt   DateTime?
+  authVersion   Int       @default(0)
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
@@ -105,6 +107,7 @@ model Workspace {
   operationalEvents OperationalEvent[]
   contacts          Contact[]
   broadcasts        Broadcast[]
+  platformOffers    PlatformOffer[]
 
   @@index([ownerId])
 }
@@ -746,4 +749,35 @@ enum OperationalEventLevel {
   INFO
   WARNING
   ERROR
+}
+
+model PlatformAuditEvent {
+  id          String   @id @default(cuid())
+  actorUserId String
+  workspaceId String?
+  subjectId   String
+  action      String
+  detail      String?
+  createdAt   DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([workspaceId, createdAt])
+}
+
+model PlatformOffer {
+  id          String    @id @default(cuid())
+  workspaceId String?
+  title       String
+  message     String
+  href        String?
+  startsAt    DateTime
+  endsAt      DateTime
+  enabled     Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  workspace Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@index([enabled, startsAt, endsAt])
 }

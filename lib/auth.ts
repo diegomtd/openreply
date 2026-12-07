@@ -48,17 +48,35 @@ export const authConfig = {
         // e-mail tem senha cadastrada, sem precisar acertar senha nenhuma.
         const valid = await verifyPassword(password, user?.passwordHash);
 
-        if (!valid) {
+        if (!valid || !user || user.suspendedAt) {
           await recordFailedLogin(email);
           return null;
         }
 
         await clearLoginAttempts(email);
-        return { id: user!.id, email: user!.email, name: user!.name };
+        return { id: user.id, email: user.email, name: user.name };
       },
     }),
   ],
   callbacks: {
+    async signIn({ user }) {
+      if (!user.email) return false;
+      const existing = await prisma.user.findUnique({
+        where: { email: user.email.trim().toLowerCase() },
+        select: { suspendedAt: true },
+      });
+      return !existing?.suspendedAt;
+    },
+    async jwt({ token, user }) {
+      if (!token.sub) return null;
+      const current = await prisma.user.findUnique({
+        where: { id: token.sub },
+        select: { authVersion: true, suspendedAt: true },
+      });
+      if (!current || current.suspendedAt) return null;
+      if (user) token.authVersion = current.authVersion;
+      return (token.authVersion ?? 0) === current.authVersion ? token : null;
+    },
     // Sessão em JWT (ver nota em `session` abaixo): aqui é `token`, não
     // `user` do banco — `token.sub` já vem preenchido com o id retornado por
     // `authorize`/pelo adapter no momento do login.

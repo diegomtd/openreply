@@ -6,6 +6,9 @@ on:
     paths:
       - 'lib/crm/**'
       - 'lib/agent/**'
+      - 'lib/platform/**'
+      - 'app/(dashboard)/admin/**'
+      - 'app/api/workspace/**'
       - 'app/api/crm/**'
       - 'app/api/mcp/**'
       - 'prisma/**'
@@ -58,6 +61,7 @@ jobs:
       INSTAGRAM_APP_SECRET: test
       FACEBOOK_APP_SECRET: test
       WEBHOOK_VERIFY_TOKEN: test
+      ANZOL_PLATFORM_ADMIN_USER_IDS: crm-ci-platform-operator
       ANZOL_MCP_WORKSPACE_ID: crm-ci-a
       ANZOL_MCP_TOKEN: find-and-test-only-mcp-crm-token-inside-ci
       ANZOL_MCP_CONTROL_TOKEN: operation-token-only-usable-in-the-crm-test

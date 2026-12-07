@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { auditPlatformAction } from "@/lib/platform/audit";
 import { prisma } from "@/lib/db/client";
 import {
   buildInvitationUrl,
@@ -8,6 +9,9 @@ import {
   normalizeInvitationEmail,
 } from "@/lib/workspace-invitations";
 import {
+  type WorkspaceContext,
+  canChangeWorkspaceMember,
+  canGrantWorkspaceRole,
   canManageWorkspace,
   getCurrentWorkspaceContext,
 } from "@/lib/workspace-access";
@@ -27,10 +31,8 @@ const deleteSchema = z.object({
   invitationId: z.string().min(1).optional(),
 });
 
-async function getMemberPayload(
-  workspaceId: string,
-  currentUserRole?: "OWNER" | "ADMIN" | "MEMBER"
-) {
+async function getMemberPayload(context: WorkspaceContext) {
+  const { workspaceId, role: currentUserRole } = context;
   const [members, invitations] = await Promise.all([
     prisma.workspaceMember.findMany({
       where: { workspaceId },
@@ -48,8 +50,11 @@ async function getMemberPayload(
         },
       },
     }),
-    prisma.workspaceInvitation.findMany({
-      where: { workspaceId, status: "PENDING" },
+    canManageWorkspace(currentUserRole) ? prisma.workspaceInvitation.findMany({
+      where: {
+        workspaceId, status: "PENDING",
+        ...(currentUserRole === "ADMIN" ? { role: "MEMBER" } : {}),
+      },
       orderBy: { createdAt: "desc" },
       select: {
         id: true,
@@ -59,14 +64,20 @@ async function getMemberPayload(
         expiresAt: true,
         createdAt: true,
       },
-    }),
+    }) : Promise.resolve([]),
   ]);
 
   return {
-    ...(currentUserRole ? { currentUserRole } : {}),
+    currentUserRole,
+    currentUserId: context.userId,
+    workspaceOwnerId: context.workspace.ownerId,
     members,
     invitations: invitations.map((invitation) => ({
-      ...invitation,
+      id: invitation.id,
+      email: invitation.email,
+      role: invitation.role,
+      expiresAt: invitation.expiresAt,
+      createdAt: invitation.createdAt,
       inviteUrl: buildInvitationUrl(invitation.token),
     })),
   };
@@ -84,7 +95,7 @@ export async function GET() {
   return NextResponse.json({
     success: true,
     data: {
-      ...(await getMemberPayload(context.workspaceId, context.role)),
+      ...(await getMemberPayload(context)),
     },
   });
 }
@@ -104,7 +115,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const body = await request.json();
+  const body = await request.json().catch(() => null);
   const parsed = inviteSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
@@ -113,58 +124,62 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const { role } = parsed.data;
+  if (!canGrantWorkspaceRole(context.role, role)) {
+    return NextResponse.json(
+      { success: false, error: "Somente o proprietário pode conceder acesso de administrador." },
+      { status: 403 }
+    );
+  }
   const email = normalizeInvitationEmail(parsed.data.email);
-  const existingUser = await prisma.user.findUnique({
-    where: { email },
-    select: { id: true },
+  const outcome = await prisma.$transaction(async (tx) => {
+    const existingUser = await tx.user.findUnique({ where: { email }, select: { id: true } });
+    if (existingUser) {
+      const added = await tx.workspaceMember.createMany({
+        data: [{ workspaceId: context.workspaceId, userId: existingUser.id, role }],
+        skipDuplicates: true,
+      });
+      if (!added.count) return "member-exists";
+      await auditPlatformAction(tx, {
+        actorUserId: context.userId, workspaceId: context.workspaceId,
+        subjectId: existingUser.id, action: "member.added", detail: role,
+      });
+      return "ok";
+    }
+    const invitation = await tx.workspaceInvitation.upsert({
+      where: {
+        workspaceId_email: { workspaceId: context.workspaceId, email },
+        ...(context.role === "ADMIN" ? { role: "MEMBER" } : {}),
+      },
+      create: {
+        workspaceId: context.workspaceId, email, role,
+        token: generateInvitationToken(), invitedByUserId: context.userId, expiresAt: getInvitationExpiry(),
+      },
+      update: {
+        role, status: "PENDING", token: generateInvitationToken(),
+        invitedByUserId: context.userId, expiresAt: getInvitationExpiry(), acceptedAt: null,
+      },
+      select: { id: true },
+    });
+    await auditPlatformAction(tx, {
+      actorUserId: context.userId, workspaceId: context.workspaceId,
+      subjectId: invitation.id, action: "invitation.created", detail: role,
+    });
+    return "ok";
+  }).catch((error: unknown) => {
+    if (error && typeof error === "object" && "code" in error && error.code === "P2002") return "invite-exists";
+    throw error;
   });
-
-  if (existingUser) {
-    await prisma.workspaceMember.upsert({
-      where: {
-        workspaceId_userId: {
-          workspaceId: context.workspaceId,
-          userId: existingUser.id,
-        },
-      },
-      create: {
-        workspaceId: context.workspaceId,
-        userId: existingUser.id,
-        role: parsed.data.role,
-      },
-      update: {
-        role: parsed.data.role,
-      },
-    });
-  } else {
-    await prisma.workspaceInvitation.upsert({
-      where: {
-        workspaceId_email: {
-          workspaceId: context.workspaceId,
-          email,
-        },
-      },
-      create: {
-        workspaceId: context.workspaceId,
-        email,
-        role: parsed.data.role,
-        token: generateInvitationToken(),
-        invitedByUserId: context.userId,
-        expiresAt: getInvitationExpiry(),
-      },
-      update: {
-        role: parsed.data.role,
-        status: "PENDING",
-        token: generateInvitationToken(),
-        invitedByUserId: context.userId,
-        expiresAt: getInvitationExpiry(),
-      },
-    });
+  if (outcome !== "ok") {
+    return NextResponse.json(
+      { success: false, error: outcome === "member-exists" ? "Esta conta já faz parte do workspace." : "Já existe um convite protegido para o e-mail." },
+      { status: 409 }
+    );
   }
 
   return NextResponse.json({
     success: true,
-    data: await getMemberPayload(context.workspaceId, context.role),
+    data: await getMemberPayload(context),
   });
 }
 
@@ -183,7 +198,7 @@ export async function PATCH(request: NextRequest) {
     );
   }
 
-  const parsed = updateMemberSchema.safeParse(await request.json());
+  const parsed = updateMemberSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {
     return NextResponse.json(
       { success: false, error: "Invalid member update" },
@@ -194,21 +209,32 @@ export async function PATCH(request: NextRequest) {
   const member = await prisma.workspaceMember.findFirst({
     where: { id: parsed.data.memberId, workspaceId: context.workspaceId },
   });
-  if (!member || member.role === "OWNER") {
+  if (!member || !canChangeWorkspaceMember(context, member) || !canGrantWorkspaceRole(context.role, parsed.data.role)) {
     return NextResponse.json(
       { success: false, error: "Member cannot be updated" },
       { status: 400 }
     );
   }
 
-  await prisma.workspaceMember.update({
-    where: { id: member.id },
-    data: { role: parsed.data.role },
+  const updated = await prisma.$transaction(async (tx) => {
+    const result = await tx.workspaceMember.updateMany({
+      where: { id: member.id, workspaceId: context.workspaceId, role: member.role },
+      data: { role: parsed.data.role },
+    });
+    if (result.count && member.role !== parsed.data.role) {
+      await auditPlatformAction(tx, {
+        actorUserId: context.userId, workspaceId: context.workspaceId,
+        subjectId: member.userId, action: "member.role.changed",
+        detail: member.role + " → " + parsed.data.role,
+      });
+    }
+    return result.count;
   });
+  if (!updated) return NextResponse.json({ success: false, error: "O vínculo foi alterado." }, { status: 409 });
 
   return NextResponse.json({
     success: true,
-    data: await getMemberPayload(context.workspaceId, context.role),
+    data: await getMemberPayload(context),
   });
 }
 
@@ -228,7 +254,7 @@ export async function DELETE(request: NextRequest) {
   }
 
   const parsed = deleteSchema.safeParse(await request.json().catch(() => ({})));
-  if (!parsed.success || (!parsed.data.memberId && !parsed.data.invitationId)) {
+  if (!parsed.success || Boolean(parsed.data.memberId) === Boolean(parsed.data.invitationId)) {
     return NextResponse.json(
       { success: false, error: "Missing member or invitation ID" },
       { status: 400 }
@@ -239,29 +265,52 @@ export async function DELETE(request: NextRequest) {
     const member = await prisma.workspaceMember.findFirst({
       where: { id: parsed.data.memberId, workspaceId: context.workspaceId },
     });
-    if (!member || member.role === "OWNER" || member.userId === context.userId) {
+    if (!member || !canChangeWorkspaceMember(context, member)) {
       return NextResponse.json(
         { success: false, error: "Member cannot be removed" },
         { status: 400 }
       );
     }
 
-    await prisma.workspaceMember.delete({ where: { id: member.id } });
+    const removed = await prisma.$transaction(async (tx) => {
+      const result = await tx.workspaceMember.deleteMany({
+        where: { id: member.id, workspaceId: context.workspaceId, role: member.role },
+      });
+      if (result.count) {
+        await auditPlatformAction(tx, {
+          actorUserId: context.userId, workspaceId: context.workspaceId,
+          subjectId: member.userId, action: "member.removed",
+        });
+      }
+      return result.count;
+    });
+    if (!removed) return NextResponse.json({ success: false, error: "O vínculo foi alterado." }, { status: 409 });
   }
 
   if (parsed.data.invitationId) {
-    await prisma.workspaceInvitation.updateMany({
-      where: {
-        id: parsed.data.invitationId,
-        workspaceId: context.workspaceId,
-        status: "PENDING",
-      },
-      data: { status: "REVOKED" },
+    const revoked = await prisma.$transaction(async (tx) => {
+      const result = await tx.workspaceInvitation.updateMany({
+        where: {
+          id: parsed.data.invitationId,
+          workspaceId: context.workspaceId,
+          status: "PENDING",
+          ...(context.role === "ADMIN" ? { role: "MEMBER" } : {}),
+        },
+        data: { status: "REVOKED" },
+      });
+      if (result.count && parsed.data.invitationId) {
+        await auditPlatformAction(tx, {
+          actorUserId: context.userId, workspaceId: context.workspaceId,
+          subjectId: parsed.data.invitationId, action: "invitation.revoked",
+        });
+      }
+      return result.count;
     });
+    if (!revoked) return NextResponse.json({ success: false, error: "Convite protegido ou indisponível." }, { status: 409 });
   }
 
   return NextResponse.json({
     success: true,
-    data: await getMemberPayload(context.workspaceId, context.role),
+    data: await getMemberPayload(context),
   });
 }

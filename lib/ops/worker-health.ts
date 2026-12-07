@@ -55,9 +55,11 @@ export async function recordWorkerHeartbeat(
   );
 }
 
-export async function getWorkerHealth(): Promise<WorkerHealth> {
+export async function getWorkerHealth(
+  redis: Pick<ReturnType<typeof getRedisConnection>, "get"> = getRedisConnection()
+): Promise<WorkerHealth> {
   const heartbeat = parseJson<WorkerHeartbeat>(
-    await getRedisConnection().get(WORKER_HEALTH_KEY)
+    await redis.get(WORKER_HEALTH_KEY)
   );
 
   if (!heartbeat) {

@@ -27,6 +27,20 @@ export function canManageWorkspace(role: WorkspaceRole) {
   return hasWorkspaceRole(role, "ADMIN");
 }
 
+export function canGrantWorkspaceRole(actor: WorkspaceRole, role: "ADMIN" | "MEMBER") {
+  return actor === "OWNER" || (actor === "ADMIN" && role === "MEMBER");
+}
+
+export function canChangeWorkspaceMember(
+  actor: WorkspaceContext,
+  target: { userId: string; role: WorkspaceRole }
+) {
+  return target.role !== "OWNER" &&
+    target.userId !== actor.workspace.ownerId &&
+    target.userId !== actor.userId &&
+    canGrantWorkspaceRole(actor.role, target.role);
+}
+
 export function canManageBilling(role: WorkspaceRole) {
   return role === "OWNER";
 }

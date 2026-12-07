@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { getCurrentWorkspaceId } from "@/lib/auth";
+import { canManageWorkspace, getCurrentWorkspaceContext } from "@/lib/workspace-access";
+import { hasPlatformAccess } from "@/lib/platform/access";
 import { prisma } from "@/lib/db/client";
 import { getDMQueue } from "@/lib/queue/client";
 import { getWorkerAlerts, getWorkerHealth } from "@/lib/ops/worker-health";
@@ -7,12 +8,18 @@ import { getWorkerAlerts, getWorkerHealth } from "@/lib/ops/worker-health";
 export const runtime = "nodejs";
 
 export async function GET() {
-  const workspaceId = await getCurrentWorkspaceId();
-  if (!workspaceId) {
+  const context = await getCurrentWorkspaceContext();
+  if (!context) {
     return NextResponse.json(
       { success: false, error: "Unauthorized" },
       { status: 401 }
     );
+  }
+
+  const { workspaceId } = context;
+  const platform = hasPlatformAccess(context.userId);
+  if (!canManageWorkspace(context.role) && !platform) {
+    return NextResponse.json({ success: false, error: "Acesso ao diagnóstico requer permissão de administrador." }, { status: 403 });
   }
 
   const [
@@ -24,9 +31,9 @@ export async function GET() {
     tokenRefreshFailures,
     operationalEvents,
   ] = await Promise.all([
-    getDMQueue().getJobCounts("waiting", "active", "delayed", "failed"),
+    platform ? getDMQueue().getJobCounts("waiting", "active", "delayed", "failed") : Promise.resolve({}),
     getWorkerHealth(),
-    getWorkerAlerts(10),
+    platform ? getWorkerAlerts(10) : Promise.resolve([]),
     prisma.webhookEvent.findMany({
       where: { workspaceId, status: "FAILED" },
       orderBy: { createdAt: "desc" },
@@ -76,7 +83,7 @@ export async function GET() {
     }),
     prisma.operationalEvent.findMany({
       where: {
-        OR: [{ workspaceId }, { workspaceId: null }],
+        ...(platform ? { OR: [{ workspaceId }, { workspaceId: null }] } : { workspaceId }),
       },
       orderBy: { createdAt: "desc" },
       take: 20,
@@ -95,7 +102,7 @@ export async function GET() {
     success: true,
     data: {
       queueCounts,
-      workerHealth,
+      workerHealth: platform ? workerHealth : { healthy: workerHealth.healthy, ageMs: workerHealth.ageMs, heartbeat: null },
       workerAlerts,
       webhookFailures,
       dmFailures,

@@ -1,0 +1,349 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import type { Prisma } from "@/app/generated/prisma/client";
+import { getCurrentUserId } from "@/lib/auth";
+import { prisma } from "@/lib/db/client";
+import { hasPlatformAccess } from "@/lib/platform/access";
+import { readPlatformWorker } from "@/lib/platform/worker";
+import {
+  changePlatformMemberRole,
+  changePlatformOfferStatus,
+  changePlatformUserName,
+  changePlatformUserStatus,
+  createPlatformOffer,
+} from "./actions";
+
+const PAGE_SIZE = 20;
+const field = "min-w-0 rounded-lg border border-border bg-surface px-2.5 py-2 text-sm";
+const button = "rounded-lg border border-border px-3 py-2 text-sm font-medium hover:border-accent";
+const roleLabels = { OWNER: "Proprietário", ADMIN: "Administrador", MEMBER: "Membro" };
+const statuses: Record<string, string> = {
+  saved: "Alteração registrada.",
+  invalid: "Confira os campos, o link e o período informado.",
+  protected: "A conta ou o vínculo escolhido tem acesso protegido.",
+  changed: "O registro mudou ou saiu do período permitido. Confira o estado atual.",
+};
+const auditLabels: Record<string, string> = {
+  "user.name.updated": "Nome editado",
+  "user.suspended": "Acesso suspenso",
+  "user.resumed": "Acesso reativado",
+  "member.role.changed": "Papel alterado",
+  "member.added": "Membro adicionado",
+  "member.removed": "Membro removido",
+  "member.direct_access.created": "Acesso direto criado",
+  "invitation.created": "Convite criado",
+  "invitation.accepted": "Convite aceito",
+  "invitation.revoked": "Convite revogado",
+  "offer.created": "Rascunho de oferta criado",
+  "offer.published": "Oferta publicada",
+  "offer.paused": "Oferta pausada",
+};
+const dmReasons = [
+  ["FAILED", "Falha de envio", "Revise a conexão e o erro do provedor antes de tentar novamente."],
+  ["SKIPPED_RATE_LIMIT", "Limite de envio", "Revise o ritmo de disparo e aguarde a liberação da conta."],
+  ["SKIPPED_PLAN_LIMIT", "Limite de uso", "Confira o consumo do workspace."],
+  ["SKIPPED_OPTED_OUT", "Descadastro", "A automação respeitou a escolha do contato."],
+  ["SKIPPED_COOLDOWN", "Intervalo de envio", "A automação respeitou o intervalo configurado."],
+] as const;
+const dateFormat = new Intl.DateTimeFormat("pt-BR", {
+  timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short",
+});
+
+function dateLabel(date: Date | null) {
+  return date ? dateFormat.format(date) : "—";
+}
+
+export default async function PlatformAdminPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string; page?: string; workspace?: string; result?: string }>;
+}) {
+  const viewer = await getCurrentUserId();
+  if (!hasPlatformAccess(viewer)) notFound();
+
+  const params = await searchParams;
+  const q = typeof params.q === "string" ? params.q.trim().slice(0, 100) : "";
+  const workspaceFilter = typeof params.workspace === "string" ? params.workspace.slice(0, 150) : "";
+  const requestedPage = Number(params.page);
+  const page = Number.isSafeInteger(requestedPage) ? Math.max(1, Math.min(100_000, requestedPage)) : 1;
+  const now = new Date();
+  const pastDay = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  const workspaceScope = workspaceFilter ? { workspaceId: workspaceFilter } : {};
+  const userWhere: Prisma.UserWhereInput = {
+    ...(workspaceFilter ? { workspaceMembers: { some: { workspaceId: workspaceFilter } } } : {}),
+    ...(q ? {
+      OR: [
+        { email: { contains: q, mode: "insensitive" } },
+        { name: { contains: q, mode: "insensitive" } },
+      ],
+    } : {}),
+  };
+  const [
+    users, userCount, totalUsers, suspendedUsers, workspaceCount, workspaces, accounts,
+    dmGroups, webhookFailures, recentIncidents, audit, offers, worker, activeCampaigns,
+  ] = await Promise.all([
+    prisma.user.findMany({
+      where: userWhere, orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+      skip: (page - 1) * PAGE_SIZE, take: PAGE_SIZE,
+      select: {
+        id: true, name: true, email: true, suspendedAt: true,
+        workspaceMembers: {
+          where: workspaceScope,
+          orderBy: { createdAt: "asc" },
+          select: { id: true, role: true, workspace: { select: { id: true, name: true, ownerId: true } } },
+        },
+      },
+    }),
+    prisma.user.count({ where: userWhere }),
+    prisma.user.count(),
+    prisma.user.count({ where: { suspendedAt: { not: null } } }),
+    prisma.workspace.count(),
+    prisma.workspace.findMany({
+      where: workspaceFilter ? { id: workspaceFilter } : {},
+      orderBy: [{ createdAt: "desc" }, { id: "asc" }], take: 30,
+      select: {
+        id: true, name: true, dmsSentThisPeriod: true,
+        _count: { select: { members: true, instagramAccounts: true, automations: true } },
+      },
+    }),
+    prisma.instagramAccount.findMany({
+      where: workspaceScope,
+      orderBy: [{ tokenInvalidAt: { sort: "desc", nulls: "last" } }, { connectedAt: "desc" }],
+      take: 40,
+      select: {
+        id: true, username: true, tokenInvalidAt: true, tokenExpiresAt: true, webhookSubscribed: true,
+        workspace: { select: { id: true, name: true } },
+      },
+    }),
+    prisma.dmLog.groupBy({
+      by: ["status"], where: { ...workspaceScope, updatedAt: { gte: pastDay } }, _count: { _all: true },
+    }),
+    prisma.webhookEvent.count({ where: { ...workspaceScope, status: "FAILED", createdAt: { gte: pastDay } } }),
+    prisma.operationalEvent.findMany({
+      where: { ...workspaceScope, level: { in: ["WARN", "ERROR"] }, createdAt: { gte: pastDay } },
+      orderBy: { createdAt: "desc" }, take: 20,
+      select: { id: true, source: true, level: true, createdAt: true, resolvedAt: true, workspace: { select: { name: true } } },
+    }),
+    prisma.platformAuditEvent.findMany({
+      where: workspaceScope, orderBy: { createdAt: "desc" }, take: 30,
+    }),
+    prisma.platformOffer.findMany({
+      where: workspaceFilter ? { OR: [{ workspaceId: workspaceFilter }, { workspaceId: null }] } : {},
+      orderBy: { createdAt: "desc" }, take: 30,
+      select: {
+        id: true, title: true, message: true, startsAt: true, endsAt: true, enabled: true,
+        workspace: { select: { name: true } },
+      },
+    }),
+    readPlatformWorker(),
+    prisma.automation.count({ where: { ...workspaceScope, isActive: true } }),
+  ]);
+  const dmCount = (status: string) => dmGroups.find((group) => group.status === status)?._count._all ?? 0;
+  const pages = Math.max(1, Math.ceil(userCount / PAGE_SIZE));
+  const pager = (next: number) => ({
+    pathname: "/admin",
+    query: { ...(q ? { q } : {}), ...(workspaceFilter ? { workspace: workspaceFilter } : {}), page: next },
+    hash: "usuarios",
+  });
+  const result = typeof params.result === "string" ? statuses[params.result] : null;
+  const kpis = [
+    ["Usuários", totalUsers, suspendedUsers + " suspensos"],
+    ["Workspaces", workspaceCount, workspaceFilter ? "Painel filtrado" : null],
+    ["Automações ativas", activeCampaigns, null],
+    ["DMs de campanha", dmCount("SENT"), "Últimas 24 h"],
+    ["Webhooks com falha", webhookFailures, "Últimas 24 h"],
+    ["Worker de envios", worker ? (worker.healthy ? "Ativo" : "Sem batimento") : "Indisponível", null],
+  ] as const;
+  const searchForm = (id: string) => (
+    <form action="/admin" className="flex flex-wrap gap-2">
+      <label htmlFor={id} className="sr-only">Buscar por nome ou e-mail</label>
+      <input className={field} id={id} name="q" defaultValue={q} placeholder="Nome ou e-mail" />
+      <label htmlFor={id + "-workspace"} className="sr-only">ID do workspace</label>
+      <input className={field} id={id + "-workspace"} name="workspace" defaultValue={workspaceFilter} placeholder="ID do workspace" />
+      <button className={button}>Filtrar</button>
+      {(q || workspaceFilter) && <Link href="/admin" className={button}>Limpar filtros</Link>}
+    </form>
+  );
+
+  return (
+    <div className="space-y-6">
+      <header>
+        <h1 className="text-2xl font-semibold tracking-tight">Admin do Anzol</h1>
+        <nav aria-label="Seções da administração" className="mt-3 flex flex-wrap gap-3 text-sm text-accent">
+          <a href="#usuarios">Usuários</a><a href="#workspaces">Workspaces</a><a href="#conexoes">Conexões e falhas</a><a href="#ofertas">Ofertas</a><a href="#auditoria">Auditoria</a>
+        </nav>
+      </header>
+      {result && <p role="status" className="rounded-lg border border-accent/30 bg-accent-soft p-3 text-sm">{result}</p>}
+      <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {kpis.map(([label, value, caption]) => (
+          <div key={label} className="panel rounded-xl p-4">
+            <dt className="text-sm text-muted">{label}</dt>
+            <dd className="mt-1 text-xl font-semibold">{value}</dd>
+            {caption && <dd className="mt-1 text-xs text-muted">{caption}</dd>}
+          </div>
+        ))}
+      </dl>
+
+      <section id="usuarios" className="panel scroll-mt-4 space-y-4 rounded-xl p-4 sm:p-6">
+        <h2 className="text-lg font-semibold">Usuários</h2>
+        {searchForm("admin-user-search")}
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[42rem] text-left text-sm">
+            <thead className="text-muted"><tr><th className="p-2">Conta</th><th className="p-2">Workspaces e papéis</th><th className="p-2">Acesso</th></tr></thead>
+            <tbody>
+              {users.map((user) => (
+                <tr key={user.id} className="border-t border-border align-top">
+                  <td className="space-y-2 p-2">
+                    <p className="break-all font-medium">{user.email ?? user.id}</p>
+                    <form action={changePlatformUserName} className="flex flex-wrap gap-2">
+                      <input type="hidden" name="userId" value={user.id} />
+                      <input className={field} name="name" aria-label="Nome da conta" maxLength={100} defaultValue={user.name ?? ""} placeholder="Nome" />
+                      <button className={button}>Salvar nome</button>
+                    </form>
+                  </td>
+                  <td className="space-y-2 p-2">
+                    {user.workspaceMembers.map((membership) => (
+                      <div key={membership.id} className="rounded-lg border border-border p-2">
+                        <Link className="text-accent" href={{ pathname: "/admin", query: { workspace: membership.workspace.id } }}>{membership.workspace.name}</Link>
+                        {membership.role === "OWNER" || membership.workspace.ownerId === user.id ? (
+                          <p className="text-muted">{roleLabels.OWNER}</p>
+                        ) : (
+                          <form action={changePlatformMemberRole} className="mt-1 flex flex-wrap gap-2">
+                            <input type="hidden" name="memberId" value={membership.id} />
+                            <input type="hidden" name="from" value={membership.role} />
+                            <select className={field} name="role" aria-label="Papel no workspace" defaultValue={membership.role}>
+                              <option value="MEMBER">{roleLabels.MEMBER}</option><option value="ADMIN">{roleLabels.ADMIN}</option>
+                            </select>
+                            <button className={button}>Salvar papel</button>
+                          </form>
+                        )}
+                      </div>
+                    ))}
+                    {!user.workspaceMembers.length && <p className="text-muted">Sem workspace</p>}
+                  </td>
+                  <td className="space-y-2 p-2">
+                    <p>{user.suspendedAt ? "Suspenso" : "Ativo"}</p>
+                    {hasPlatformAccess(user.id) ? <p className="text-muted">Admin da plataforma</p> : (
+                      <form action={changePlatformUserStatus}>
+                        <input type="hidden" name="userId" value={user.id} />
+                        <input type="hidden" name="change" value={user.suspendedAt ? "resume" : "suspend"} />
+                        <button className={button}>{user.suspendedAt ? "Reativar acesso" : "Suspender acesso"}</button>
+                      </form>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {!users.length && <p className="text-sm text-muted">Nenhum usuário neste filtro.</p>}
+        <div className="flex flex-wrap gap-3 text-sm text-muted">
+          <span>{userCount} contas · página {page} de {pages}</span>
+          {page > 1 && <Link className="text-accent" href={pager(page - 1)}>Anterior</Link>}
+          {page < pages && <Link className="text-accent" href={pager(page + 1)}>Próxima</Link>}
+        </div>
+      </section>
+
+      <section id="workspaces" className="panel scroll-mt-4 rounded-xl p-4 sm:p-6">
+        <h2 className="text-lg font-semibold">Workspaces</h2>
+        <p className="mt-1 text-xs text-muted">{workspaceFilter ? "Workspace selecionado" : "Até 30 workspaces recentes"}</p>
+        <ul className="mt-3 divide-y divide-border text-sm">
+          {workspaces.map((workspace) => (
+            <li key={workspace.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+              <div>
+                <Link className="font-medium text-accent" href={{ pathname: "/admin", query: { workspace: workspace.id } }}>{workspace.name}</Link>
+                <p className="break-all text-xs text-muted">{workspace.id}</p>
+              </div>
+              <p className="text-muted">{workspace._count.members} membros · {workspace._count.instagramAccounts} perfis · {workspace._count.automations} automações · {workspace.dmsSentThisPeriod} DMs no período de uso</p>
+            </li>
+          ))}
+          {!workspaces.length && <li className="py-3 text-muted">Nenhum workspace neste filtro.</li>}
+        </ul>
+      </section>
+
+      <section id="conexoes" className="panel scroll-mt-4 space-y-4 rounded-xl p-4 sm:p-6">
+        <h2 className="text-lg font-semibold">Conexões e falhas</h2>
+        <ul className="divide-y divide-border text-sm">
+          {accounts.map((account) => {
+            const status = account.tokenInvalidAt ? "Token recusado · reconectar"
+              : account.tokenExpiresAt && account.tokenExpiresAt <= now ? "Token expirado · reconectar"
+                : !account.webhookSubscribed ? "Sem webhook confirmado · revisar assinatura"
+                  : "Conectado";
+            return (
+              <li key={account.id} className="flex flex-wrap justify-between gap-2 py-2">
+                <span>@{account.username} · <Link className="text-accent" href={{ pathname: "/admin", query: { workspace: account.workspace.id }, hash: "conexoes" }}>{account.workspace.name}</Link></span>
+                <span className="text-muted">{status}</span>
+              </li>
+            );
+          })}
+          {!accounts.length && <li className="py-2 text-muted">Nenhum perfil conectado neste filtro.</li>}
+        </ul>
+        <h3 className="text-sm font-semibold">Envios nas últimas 24 h</h3>
+        <ul className="grid gap-2 text-sm sm:grid-cols-2">
+          {dmReasons.map(([status, label, advice]) => (
+            <li key={status} className="rounded-lg border border-border p-3">
+              <p className="font-medium">{label} · {dmCount(status)}</p><p className="mt-1 text-muted">{advice}</p>
+            </li>
+          ))}
+        </ul>
+        <h3 className="text-sm font-semibold">Incidentes recentes</h3>
+        <ul className="divide-y divide-border text-sm">
+          {recentIncidents.map((incident) => (
+            <li className="flex flex-wrap justify-between gap-2 py-2" key={incident.id}>
+              <span>{incident.workspace?.name ?? "Plataforma"} · {incident.source} · {incident.level}</span>
+              <span className="text-muted">{dateLabel(incident.createdAt)} · {incident.resolvedAt ? "Resolvido" : "Em aberto"} · {incident.id}</span>
+            </li>
+          ))}
+          {!recentIncidents.length && <li className="py-2 text-muted">Nenhum alerta operacional nas últimas 24 h.</li>}
+        </ul>
+      </section>
+
+      <section id="ofertas" className="panel scroll-mt-4 space-y-4 rounded-xl p-4 sm:p-6">
+        <h2 className="text-lg font-semibold">Ofertas no painel</h2>
+        <form action={createPlatformOffer} className="grid items-end gap-3 sm:grid-cols-2">
+          <label className="grid gap-1 text-sm">Título<input className={field} name="title" maxLength={100} required /></label>
+          <label className="grid gap-1 text-sm">Link opcional<input className={field} name="href" maxLength={500} placeholder="https://…" /></label>
+          <label className="grid gap-1 text-sm sm:col-span-2">Mensagem<textarea className={field} name="message" maxLength={400} rows={3} required /></label>
+          <label className="grid gap-1 text-sm">Início · horário de Brasília<input className={field} type="datetime-local" name="startsAt" required /></label>
+          <label className="grid gap-1 text-sm">Fim · horário de Brasília<input className={field} type="datetime-local" name="endsAt" required /></label>
+          <label className="grid gap-1 text-sm">ID do workspace<input className={field} name="workspaceId" maxLength={150} defaultValue={workspaceFilter} placeholder="Vazio para todos os workspaces" /></label>
+          <button className="btn-primary justify-self-start">Salvar rascunho</button>
+        </form>
+        <ul className="divide-y divide-border text-sm">
+          {offers.map((offer) => (
+            <li key={offer.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+              <div className="max-w-xl">
+                <p className="font-medium">{offer.title}</p>
+                <p className="mt-1 text-muted">{offer.message}</p>
+                <p className="mt-1 text-xs text-muted">
+                  {offer.workspace?.name ?? "Todos os workspaces"} · {dateLabel(offer.startsAt)} – {dateLabel(offer.endsAt)} · {offer.endsAt <= now ? "Encerrada" : !offer.enabled ? "Pausada ou rascunho" : offer.startsAt > now ? "Agendada" : "Em exibição"}
+                </p>
+              </div>
+              {(offer.enabled || offer.endsAt > now) && (
+                <form action={changePlatformOfferStatus}>
+                  <input type="hidden" name="offerId" value={offer.id} />
+                  <input type="hidden" name="change" value={offer.enabled ? "pause" : "publish"} />
+                  <button className={button}>{offer.enabled ? "Pausar" : "Publicar"}</button>
+                </form>
+              )}
+            </li>
+          ))}
+          {!offers.length && <li className="py-3 text-muted">Nenhuma oferta neste filtro.</li>}
+        </ul>
+      </section>
+
+      <section id="auditoria" className="panel scroll-mt-4 rounded-xl p-4 sm:p-6">
+        <h2 className="text-lg font-semibold">Auditoria</h2>
+        <ul className="mt-3 divide-y divide-border text-sm">
+          {audit.map((entry) => (
+            <li key={entry.id} className="break-words py-3">
+              <p className="font-medium">{auditLabels[entry.action] ?? entry.action} · {dateLabel(entry.createdAt)}</p>
+              <p className="mt-1 text-xs text-muted">Operador {entry.actorUserId} · Registro {entry.subjectId}{entry.workspaceId && " · Workspace " + entry.workspaceId}{entry.detail && " · " + entry.detail}</p>
+            </li>
+          ))}
+          {!audit.length && <li className="py-3 text-muted">Nenhuma alteração registrada neste filtro.</li>}
+        </ul>
+      </section>
+    </div>
+  );
+}

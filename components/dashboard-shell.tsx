@@ -16,6 +16,8 @@ interface DeadAccount {
 interface DashboardShellProps {
   children: React.ReactNode;
   workspaceName: string;
+  platformAdmin?: boolean;
+  activeOffer?: { title: string; message: string; href: string | null } | null;
   /// Tema, acento e marca do workspace (Configurações → Aparência).
   aparencia: Aparencia;
   accounts: ContaResumo[];
@@ -62,6 +64,8 @@ function lerModoLocal(): Modo | null {
 export default function DashboardShell({
   children,
   workspaceName,
+  platformAdmin,
+  activeOffer,
   aparencia: aparenciaInicial,
   accounts,
   deadAccounts,
@@ -104,6 +108,7 @@ export default function DashboardShell({
         isOpen={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
         workspaceName={workspaceName}
+        platformAdmin={platformAdmin}
         marca={aparencia.marca}
       />
 
@@ -121,6 +126,15 @@ export default function DashboardShell({
 
         <main className="flex-1 overflow-y-auto">
           <div className="px-4 lg:px-8 py-5 sm:py-8 max-w-7xl mx-auto">
+            {activeOffer && (
+              <aside aria-label="Oferta do Anzol" className="panel mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent/30 p-4">
+                <div>
+                  <p className="font-semibold">{activeOffer.title}</p>
+                  <p className="mt-1 text-sm text-muted">{activeOffer.message}</p>
+                </div>
+                {activeOffer.href && <a className="btn-primary" href={activeOffer.href}>Ver oferta</a>}
+              </aside>
+            )}
             {children}
           </div>
         </main>
