@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
+import { setTimeout as delay } from "node:timers/promises";
 import { prisma } from "../lib/db/client";
-import { processCrmFollowUps } from "../lib/crm/dispatch";
 import { crmSummary, updateCrm } from "../lib/crm/store";
 
 const main = { workspace: "crm-ci-a", account: "crm-ig-a", contact: "crm-contact-a" };
@@ -28,7 +28,7 @@ async function verify() {
     });
   }
 
-  const dueAt = new Date(now.getTime() + 60_000).toISOString();
+  const dueAt = new Date(now.getTime() + 5 * 60_000).toISOString();
   const schedule = { action: "schedule", contactId: main.contact, dueAt, automatic: true, message: "Catálogo fictício" } as const;
   assert.equal((await updateCrm(other.workspace, schedule)).status, 404);
   const results = await Promise.all([updateCrm(main.workspace, schedule), updateCrm(main.workspace, schedule)]);
@@ -44,16 +44,21 @@ async function verify() {
     where: { contactId: main.contact, status: "SCHEDULED" },
     data: { dueAt: new Date(now.getTime() - 10_000) },
   });
-  await processCrmFollowUps();
-  const review = await prisma.crmFollowUp.findFirstOrThrow({ where: { contactId: main.contact } });
-  assert.equal(review.status, "TASK");
+  const followUp = { where: { contactId: main.contact } };
+  const deadline = Date.now() + 65_000;
+  let review = await prisma.crmFollowUp.findFirstOrThrow(followUp);
+  while ((review.status === "SCHEDULED" || review.status === "SENDING") && Date.now() < deadline) {
+    await delay(1000);
+    review = await prisma.crmFollowUp.findFirstOrThrow(followUp);
+  }
+  assert.equal(review.status, "TASK", "Worker did not convert the overdue follow-up into a task");
   assert.match(review.reason ?? "", /janela do Instagram fechou/i);
   assert.equal(review.metaMessageId, null);
 
   const report = await crmSummary(main.workspace);
   assert.deepEqual(report.publicacoes, [{ idPublicacao: "reel-do-piloto", leads: 1 }]);
   assert.ok(report.retornos.some((item) => item.status === "TASK" && item.total === 1));
-  console.log("PostgreSQL: isolamento, um retorno por lead e janela expirada verificados.");
+  console.log("PostgreSQL: isolamento, um retorno por lead e conversão em tarefa pelo worker verificados.");
 }
 
 verify().finally(() => prisma.$disconnect()).catch((error) => {

@@ -10,6 +10,8 @@ on:
       - 'prisma/**'
       - 'scripts/check-crm-mcp.mjs'
       - 'scripts/test-crm-postgres.ts'
+      - 'worker/dm-worker.ts'
+      - 'app/api/health/route.ts'
       - '.github/workflows/crm-integration.yml'
 
 permissions:
@@ -33,9 +35,18 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 8
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 8
     env:
       DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/anzol_crm
-      REDIS_URL: redis://localhost:6379
+      REDIS_URL: redis://127.0.0.1:6379
       NEXTAUTH_URL: http://127.0.0.1:3000
       NEXTAUTH_SECRET: test-secret-for-ci-build
       CRON_SECRET: test-secret-for-ci-cron
@@ -59,17 +70,22 @@ jobs:
       - name: Apply migrations on a fresh PostgreSQL
         run: npm run db:migrate
       - run: npm run build
-      - name: Test CRM isolation and fallback
-        run: npm exec -- tsx scripts/test-crm-postgres.ts
-      - name: Exercise the actual HTTP MCP route
+      - name: Test the web app, worker, and MCP together
         run: |
           npm run start -- --hostname 127.0.0.1 --port 3000 > "$RUNNER_TEMP/anzol-server.log" 2>&1 &
           server_pid=$!
-          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
-          for attempt in $(seq 1 25); do
-            if curl --silent --fail --output /dev/null http://127.0.0.1:3000/; then break; fi
-            sleep 1
-          done
+          npm run worker > "$RUNNER_TEMP/anzol-worker.log" 2>&1 &
+          worker_pid=$!
+          cleanup() {
+            if [ "$?" -ne 0 ]; then
+              cat "$RUNNER_TEMP/anzol-server.log" "$RUNNER_TEMP/anzol-worker.log"
+            fi
+            kill "$server_pid" "$worker_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          curl --silent --show-error --fail --retry 30 --retry-connrefused --retry-delay 1 \
+            --retry-max-time 40 --max-time 5 --output /dev/null http://127.0.0.1:3000/api/health
+          npm exec -- tsx scripts/test-crm-postgres.ts
           node scripts/check-crm-mcp.mjs > "$RUNNER_TEMP/anzol-mcp.json"
           node --input-type=module - "$RUNNER_TEMP/anzol-mcp.json" <<'JS'
           import assert from "node:assert/strict";
