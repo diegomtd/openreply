@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import Sidebar from "@/components/sidebar";
+import { PlatformOfferBanner, type DashboardOffer } from "@/components/platform-offer-banner";
 import TopBar, { type ContaResumo } from "@/components/top-bar";
 import DeadAccountBanner from "@/components/dead-account-banner";
 import { MODO_LOCAL_KEY, MODOS, type Aparencia, type Modo } from "@/lib/tema";
@@ -17,7 +18,7 @@ interface DashboardShellProps {
   children: React.ReactNode;
   workspaceName: string;
   platformAdmin?: boolean;
-  activeOffer?: { title: string; message: string; href: string | null } | null;
+  activeOffer?: DashboardOffer | null;
   /// Tema, acento e marca do workspace (Configurações → Aparência).
   aparencia: Aparencia;
   accounts: ContaResumo[];
@@ -126,15 +127,7 @@ export default function DashboardShell({
 
         <main className="flex-1 overflow-y-auto">
           <div className="px-4 lg:px-8 py-5 sm:py-8 max-w-7xl mx-auto">
-            {activeOffer && (
-              <aside aria-label="Oferta do Anzol" className="panel mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent/30 p-4">
-                <div>
-                  <p className="font-semibold">{activeOffer.title}</p>
-                  <p className="mt-1 text-sm text-muted">{activeOffer.message}</p>
-                </div>
-                {activeOffer.href && <a className="btn-primary" href={activeOffer.href}>Ver oferta</a>}
-              </aside>
-            )}
+            <PlatformOfferBanner initial={activeOffer ?? null} />
             {children}
           </div>
         </main>

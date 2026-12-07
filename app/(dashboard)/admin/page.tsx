@@ -133,11 +133,18 @@ export default async function PlatformAdminPage({
       select: {
         id: true, title: true, message: true, startsAt: true, endsAt: true, enabled: true,
         workspace: { select: { name: true } },
+        _count: { select: { activity: true } },
       },
     }),
     readPlatformWorker(),
     prisma.automation.count({ where: { ...workspaceScope, isActive: true } }),
   ]);
+  const offerClicks = offers.length ? await prisma.platformOfferActivity.groupBy({
+    by: ["offerId"],
+    where: { offerId: { in: offers.map((offer) => offer.id) }, clickedAt: { not: null } },
+    _count: { _all: true },
+  }) : [];
+  const clicksByOffer = new Map(offerClicks.map((entry) => [entry.offerId, entry._count._all]));
   const dmCount = (status: string) => dmGroups.find((group) => group.status === status)?._count._all ?? 0;
   const pages = Math.max(1, Math.ceil(userCount / PAGE_SIZE));
   const pager = (next: number) => ({
@@ -278,6 +285,11 @@ export default async function PlatformAdminPage({
           })}
           {!accounts.length && <li className="py-2 text-muted">Nenhum perfil conectado neste filtro.</li>}
         </ul>
+        {worker?.counts && (
+          <p className="rounded-lg border border-border px-3 py-2 text-sm">
+            Fila · {worker.counts.waiting} aguardando · {worker.counts.active} em processamento · {worker.counts.delayed} agendados · {worker.counts.failed} com falha
+          </p>
+        )}
         <h3 className="text-sm font-semibold">Envios nas últimas 24 h</h3>
         <ul className="grid gap-2 text-sm sm:grid-cols-2">
           {dmReasons.map(([status, label, advice]) => (
@@ -315,6 +327,7 @@ export default async function PlatformAdminPage({
               <div className="max-w-xl">
                 <p className="font-medium">{offer.title}</p>
                 <p className="mt-1 text-muted">{offer.message}</p>
+                <p className="mt-1 text-xs text-muted">{offer._count.activity} pessoas alcançadas · {clicksByOffer.get(offer.id) ?? 0} cliques únicos</p>
                 <p className="mt-1 text-xs text-muted">
                   {offer.workspace?.name ?? "Todos os workspaces"} · {dateLabel(offer.startsAt)} – {dateLabel(offer.endsAt)} · {offer.endsAt <= now ? "Encerrada" : !offer.enabled ? "Pausada ou rascunho" : offer.startsAt > now ? "Agendada" : "Em exibição"}
                 </p>

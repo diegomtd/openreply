@@ -121,11 +121,13 @@ export const BROADCAST_SPACING_MS = (() => {
   return Number.isFinite(configured) ? Math.max(200, configured) : 1500;
 })();
 
+export const DM_QUEUE_NAME = "dm-processing";
+
 let dmQueue: Queue<DmQueueJob> | null = null;
 
 export function getDMQueue(): Queue<DmQueueJob> {
   if (!dmQueue) {
-    dmQueue = new Queue<DmQueueJob>("dm-processing", {
+    dmQueue = new Queue<DmQueueJob>(DM_QUEUE_NAME, {
       connection: getRedisConnection(),
       defaultJobOptions: {
         removeOnComplete: { count: 1000 }, // Keep last 1000 completed jobs

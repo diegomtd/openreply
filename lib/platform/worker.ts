@@ -1,4 +1,6 @@
 import Redis from "ioredis";
+import { Queue } from "bullmq";
+import { DM_QUEUE_NAME } from "@/lib/queue/client";
 import { getWorkerHealth } from "@/lib/ops/worker-health";
 
 export async function readPlatformWorker() {
@@ -15,7 +17,17 @@ export async function readPlatformWorker() {
   redis.on("error", () => {});
   try {
     await redis.connect();
-    return await getWorkerHealth(redis);
+    const queue = new Queue(DM_QUEUE_NAME, { connection: redis, skipVersionCheck: true });
+    queue.on("error", () => {});
+    try {
+      const [heartbeat, counts] = await Promise.all([
+        getWorkerHealth(redis),
+        queue.getJobCounts("waiting", "active", "delayed", "failed").catch(() => null),
+      ]);
+      return { ...heartbeat, counts };
+    } finally {
+      await queue.close().catch(() => {});
+    }
   } catch {
     return null;
   } finally {

@@ -24,6 +24,7 @@ model User {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
+  offerActivity    PlatformOfferActivity[]
   accounts         Account[]
   sessions         Session[]
   ownedWorkspaces  Workspace[]           @relation("WorkspaceOwner")
@@ -794,7 +795,21 @@ model PlatformOffer {
   updatedAt   DateTime  @updatedAt
 
   workspace Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  activity  PlatformOfferActivity[]
 
   @@index([workspaceId])
   @@index([enabled, startsAt, endsAt])
+}
+
+model PlatformOfferActivity {
+  offerId   String
+  userId    String
+  seenAt    DateTime  @default(now())
+  clickedAt DateTime?
+
+  offer PlatformOffer @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  user  User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([offerId, userId])
+  @@index([userId])
 }

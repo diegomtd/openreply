@@ -207,6 +207,17 @@ async function verifyPlatform(ownerEmail: string, ownerPassword: string) {
   admin = await adminHtml("");
   await submit(admin, ">Publicar<", { offerId: offer.id, change: "publish" });
   assert.ok((await dashboard()).includes(title));
+  const sendOfferEvent = (session: string, event: "view" | "click") => fetch(origin + "/api/platform/offer", {
+    method: "POST", headers: { cookie: session, "content-type": "application/json" },
+    body: JSON.stringify({ offerId: offer.id, event }),
+  });
+  assert.equal((await sendOfferEvent(owner, "view")).status, 204);
+  assert.equal((await sendOfferEvent(owner, "view")).status, 204);
+  assert.equal((await sendOfferEvent(owner, "click")).status, 204);
+  assert.equal((await sendOfferEvent(cookie, "view")).status, 404);
+  const activity = await prisma.platformOfferActivity.findMany({ where: { offerId: offer.id } });
+  assert.equal(activity.length, 1);
+  assert.ok(activity[0].clickedAt);
   assert.ok(!(await (await fromBrowser("/dashboard")).text()).includes(title));
   admin = await adminHtml("");
   await submit(admin, ">Pausar<", { offerId: offer.id, change: "pause" });

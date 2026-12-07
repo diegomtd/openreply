@@ -31,16 +31,12 @@ export const platformOfferInput = z.object({
 }).refine(({ startsAt, endsAt }) => startsAt && endsAt && startsAt < endsAt);
 
 export function getActivePlatformOffer(workspaceId: string, now = new Date()) {
-  const active = { enabled: true, startsAt: { lte: now }, endsAt: { gt: now } };
-  const orderBy = [{ startsAt: "desc" }, { id: "desc" }] as const;
-  const select = { title: true, message: true, href: true };
   return prisma.platformOffer.findFirst({
-    where: { ...active, workspaceId },
-    orderBy: [...orderBy],
-    select,
-  }).then((targeted) => targeted ?? prisma.platformOffer.findFirst({
-    where: { ...active, workspaceId: null },
-    orderBy: [...orderBy],
-    select,
-  }));
+    where: {
+      enabled: true, startsAt: { lte: now }, endsAt: { gt: now },
+      OR: [{ workspaceId }, { workspaceId: null }],
+    },
+    orderBy: [{ workspaceId: { sort: "asc", nulls: "last" } }, { startsAt: "desc" }, { id: "desc" }],
+    select: { id: true, title: true, message: true, href: true },
+  });
 }
