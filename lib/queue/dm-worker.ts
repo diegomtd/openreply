@@ -965,7 +965,7 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
           userId,
           promptText,
           automation.followPromptButtonLabel || "estou te seguindo",
-          `followcheck:${automation.id}`
+          `followcheck:${automation.id}${experiment ? `:${openingLogId}` : ""}`
         );
       } catch (error) {
         console.log(

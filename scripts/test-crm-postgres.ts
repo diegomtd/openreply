@@ -438,20 +438,26 @@ async function verifyInstagramMcp() {
   assert.equal(saved.automation.isActive, false);
 
   const steps = [
-    { order: 1, message: "O link abriu para você?", delayMinutes: 30, condition: "NOT_CLICKED" },
-    { order: 2, message: "Conseguiu usar o guia?", delayMinutes: 60, condition: "CLICKED" },
+    { order: 1, message: "O link abriu para você?", delayMinutes: 30, condition: "NOT_CLICKED",
+      messageB: "Quer ajuda para abrir o guia?", delayMinutesB: 45, conditionB: "ALWAYS" },
+    { order: 2, message: "Conseguiu usar o guia?", delayMinutes: 60, condition: "CLICKED",
+      messageB: null, delayMinutesB: null, conditionB: null },
   ];
   await call("instagram_campanha_editar_funil", {
     conta: main.account, id: campaignId,
-    funil: { steps: steps.map(({ message, delayMinutes, condition }) => ({ message, delayMinutes, condition })) },
+    funil: { bonusMessageB: "Aqui está a versão completa do guia.", steps: steps.map(
+      ({ message, delayMinutes, condition, messageB, delayMinutesB, conditionB }) =>
+        ({ message, delayMinutes, condition, messageB, delayMinutesB, conditionB }),
+    ) },
   });
   const { automation } = await call<{
-    automation: { liveCommentTriggerEnabled: boolean; requireFollow: boolean; stopOnReply: boolean; steps: typeof steps };
+    automation: { liveCommentTriggerEnabled: boolean; requireFollow: boolean; stopOnReply: boolean; bonusMessageB: string; steps: typeof steps };
   }>("instagram_consultar", { conta: main.account, recurso: "automations", id: campaignId });
   assert.equal(automation.liveCommentTriggerEnabled, true);
   assert.equal(automation.requireFollow, true);
   assert.equal(automation.stopOnReply, true);
-  assert.deepEqual(automation.steps.map(({ message, delayMinutes, condition }) => ({ message, delayMinutes, condition })), steps);
+  assert.equal(automation.bonusMessageB, "Aqui está a versão completa do guia.");
+  assert.deepEqual(automation.steps, steps);
   const experimentCampaign = await prisma.automation.findUniqueOrThrow({ where: { id: campaignId } });
   const openingTest = openingTestKey(experimentCampaign);
   assert.ok(openingTest);
@@ -460,15 +466,31 @@ async function verifyInstagramMcp() {
     commenterId: "experiment-ci", commentText: "GUIA", commentId: "experiment-comment-ci", status: "SENT",
     openingTestKey: openingTest, openingVariant: "A", openingTappedAt: new Date(),
   } });
-  const experiment = await call<{ variacoes: { variant: string; sent: number; taps: number }[] }>(
-    "instagram_campanha_teste_ab", { id: campaignId },
-  );
-  assert.deepEqual(experiment.variacoes.map(({ variant, sent, taps }) => [variant, sent, taps]), [
-    ["A", 1, 1], ["B", 0, 0],
+  await prisma.dmLog.createMany({ data: [
+    { commentId: "experiment-bonus-ci", experimentStage: "BONUS" as const },
+    { commentId: "experiment-follow-up-ci", experimentStage: "FOLLOW_UP" as const },
+  ].map((outcome) => ({
+    ...outcome,
+    workspaceId: main.workspace, instagramAccountId: main.account, automationId: campaignId,
+    commenterId: "experiment-b-ci", commentText: "(teste A/B)", status: "SENT",
+    openingTestKey: openingTest, openingVariant: "B",
+  })) });
+  const experiment = await call<{
+    variacoes: { variant: string; sent: number; taps: number; bonuses: number; followUps: number }[];
+  }>("instagram_campanha_teste_ab", { id: campaignId });
+  assert.deepEqual(experiment.variacoes.map(({ variant, sent, taps, bonuses, followUps }) =>
+    [variant, sent, taps, bonuses, followUps]), [
+    ["A", 1, 1, 0, 0], ["B", 0, 0, 1, 1],
   ]);
   await denied("instagram_campanha_editar_funil", {
     conta: main.account, id: campaignId, funil: { steps: [{ message: "Fora do prazo", delayMinutes: 1441 }] },
   }, /alterações|1440/i);
+  await denied("instagram_campanha_editar_funil", {
+    conta: main.account, id: campaignId, funil: { steps: [
+      { message: "Passo A", delayMinutes: 20, delayMinutesB: 1400 },
+      { message: "Passo B", delayMinutes: 60 },
+    ] },
+  }, /24h/i);
   await call("instagram_campanha_estado", { conta: main.account, id: campaignId, estado: "ativar" });
   assert.equal((await prisma.automation.findUniqueOrThrow({ where: { id: campaignId } })).isActive, true);
   await call("instagram_campanha_estado", { conta: main.account, id: campaignId, estado: "pausar" });
