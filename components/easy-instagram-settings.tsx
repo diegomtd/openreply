@@ -39,10 +39,10 @@ export function EasyInstagramSettings({ canConnect }: { canConnect: boolean }) {
   useEffect(() => {
     const abort = new AbortController();
     const result = new URLSearchParams(window.location.search).get("easy-instagram");
-    if (result) setNotice(callbackLabels[result] ?? "");
     void fetch("/api/instagram/easy", { signal: abort.signal })
       .then(managed<ProviderStatus>)
       .then((data) => {
+        if (result) setNotice(callbackLabels[result] ?? "");
         setStatus(data);
         setAccount(data.connections[0]?.id ?? "");
       })
