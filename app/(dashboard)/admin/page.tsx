@@ -166,8 +166,8 @@ export default async function PlatformAdminPage({
   ]);
   const offerActions = offers.length ? await prisma.platformOfferActivity.groupBy({
     by: ["offerId"],
-    where: { offerId: { in: offers.map((offer) => offer.id) }, clickedAt: { not: null } },
-    _count: { _all: true },
+    where: { offerId: { in: offers.map((offer) => offer.id) } },
+    _count: { clickedAt: true, goalReachedAt: true },
   }) : [];
   const operatorNames = await auditActorLabels(audit);
   const resultsByOffer = new Map(offerActions.map((entry) => [entry.offerId, entry._count]));
