@@ -50,7 +50,7 @@ import { getInboundMessageTime } from "@/lib/crm/policy";
 import { WELCOME_REPLY_PREFIX } from "@/lib/instagram/welcome";
 import { answerWelcomeChoice, sendWelcomeMenu } from "@/lib/instagram/welcome-worker";
 import { workspaceFeatureEnabled } from "@/lib/platform/features";
-import { chooseOpeningVariant, openingTestKey } from "@/lib/funnels/opening-experiment";
+import { chooseOpeningVariant, openingTestKey, pickVariantStep, type CampaignVariant } from "@/lib/funnels/opening-experiment";
 import { decideSequenceStep, hasVerifiedConversationWindow } from "@/lib/funnels/sequence";
 import { isTokenDead, markTokenInvalid } from "@/lib/meta/account-health";
 import {
@@ -882,7 +882,20 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
   if (!hasVerifiedConversationWindow(interactionAt, contact?.lastInboundMessageAt, now)) {
     return;
   }
+  let experiment: CampaignVariant | undefined;
   if (openingLogId && interactionAt) {
+    const origin = await prisma.dmLog.findFirst({
+      where: {
+        id: openingLogId, workspaceId: automation.workspaceId, automationId,
+        commenterId: userId, instagramAccountId: automation.instagramAccountId, status: "SENT",
+      },
+      select: { openingVariant: true, openingTestKey: true },
+    });
+    if (!origin) return;
+    if (origin.openingTestKey && (origin.openingVariant === "A" || origin.openingVariant === "B") &&
+        await workspaceFeatureEnabled("OPENING_AB", automation.workspaceId)) {
+      experiment = { key: origin.openingTestKey, variant: origin.openingVariant };
+    }
     await prisma.dmLog.updateMany({
       where: {
         id: openingLogId, workspaceId: automation.workspaceId, automationId,
@@ -989,7 +1002,7 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
   try {
     await sendRevealDirectMessage(
       accessToken,
-      automation,
+      experiment?.variant === "B" && automation.bonusMessageB ? { ...automation, dmMessage: automation.bonusMessageB } : automation,
       userId,
       commenterName,
       "postback",
@@ -1007,10 +1020,11 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
         commenterName,
         commentText: "(button tap)",
         commentId: dedupeId,
+        ...(experiment ? { openingTestKey: experiment.key, openingVariant: experiment.variant, experimentStage: "BONUS" } : {}),
         status: "SENT",
         dmSentAt: new Date(),
       },
-      update: { status: "SENT", dmSentAt: new Date(), errorMessage: null },
+      update: { ...(experiment ? { openingTestKey: experiment.key, openingVariant: experiment.variant, experimentStage: "BONUS" } : {}), status: "SENT", dmSentAt: new Date(), errorMessage: null },
     });
   } catch (error) {
     await releaseWorkspaceDMReservation(automation.workspaceId, usage.periodStart);
@@ -1047,6 +1061,7 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
     commenterName,
     afterOrder: 0,
     interactionAt: interactionAt?.toISOString(),
+    experiment,
   });
 }
 
@@ -1067,6 +1082,7 @@ type SequenceSchedule = {
   /** Quando o link saiu. Vazio no primeiro agendamento: vira "agora". */
   chainStartedAt?: string | null;
   interactionAt?: string | null;
+  experiment?: CampaignVariant;
 };
 
 async function scheduleSequenceStep(params: SequenceSchedule) {
@@ -1087,7 +1103,7 @@ async function enqueueSequenceStep(params: SequenceSchedule) {
       message: { not: "" },
     },
     orderBy: { order: "asc" },
-    select: { id: true, order: true, delayMinutes: true },
+    select: { id: true, order: true, delayMinutes: true, delayMinutesB: true },
   });
 
   if (!next) return;
@@ -1105,9 +1121,10 @@ async function enqueueSequenceStep(params: SequenceSchedule) {
         ? new Date().toISOString()
         : params.chainStartedAt,
       interactionAt: params.interactionAt ?? null,
+      experiment: params.experiment,
     },
     {
-      delay: Math.max(0, next.delayMinutes) * 60_000,
+      delay: Math.max(0, params.experiment?.variant === "B" ? next.delayMinutesB ?? next.delayMinutes : next.delayMinutes) * 60_000,
       // Deterministic, so a repeat button tap cannot double up one step.
       jobId: `step_${params.automationId}_${params.userId}_${next.id}`,
     }
@@ -1143,7 +1160,8 @@ async function processFollowUp(job: Job<ProcessFollowUpJob>): Promise<void> {
     },
   });
 
-  const step = automation?.steps[0];
+  const current = automation?.steps[0];
+  const step = current ? pickVariantStep(current, job.data.experiment) : null;
 
   if (
     !automation ||
@@ -1154,6 +1172,8 @@ async function processFollowUp(job: Job<ProcessFollowUpJob>): Promise<void> {
   ) {
     return;
   }
+
+  if (job.data.experiment?.variant === "B" && !(await workspaceFeatureEnabled("OPENING_AB", automation.workspaceId))) return;
 
   // Scheduled minutes ago; the contact may have asked to stop since. Returning
   // here also ends the chain, because the next step is only scheduled below.
@@ -1204,6 +1224,7 @@ async function processFollowUp(job: Job<ProcessFollowUpJob>): Promise<void> {
     afterOrder: stepOrder,
     chainStartedAt: job.data.chainStartedAt ?? null,
     interactionAt: job.data.interactionAt ?? null,
+    experiment: job.data.experiment,
   };
   if (decision.action === "skip") {
     await scheduleSequenceStep(chainParams);
@@ -1225,7 +1246,10 @@ async function processFollowUp(job: Job<ProcessFollowUpJob>): Promise<void> {
       workspaceId: automation.workspaceId,
       commenterId: userId,
       commenterName: commenterName ?? null,
-      commentText: `(follow-up ${stepOrder})`,
+      commentText: "(follow-up " + stepOrder + ")",
+      ...(job.data.experiment ? {
+        openingTestKey: job.data.experiment.key, openingVariant: job.data.experiment.variant, experimentStage: "FOLLOW_UP",
+      } : {}),
     },
     skipDuplicates: true,
   });

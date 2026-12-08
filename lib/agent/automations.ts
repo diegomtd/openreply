@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { variantDelayWithinWindow } from "@/lib/funnels/opening-experiment";
 import type { InstagramAccount } from "@/app/generated/prisma/client";
 import { prisma } from "@/lib/db/client";
 import { generateReportShareSlug } from "@/lib/reports/share";
@@ -28,11 +29,14 @@ const normalizeKeyword = (k: string) => stripSpecialCharacters(k).toLowerCase();
 const MARCA = "Criada pelo agente";
 
 const sequenceSteps = z.array(z.object({
+  messageB: z.string().trim().min(1).max(1000).nullable().optional(),
+  delayMinutesB: z.number().int().min(0).max(1440).nullable().optional(),
+  conditionB: z.enum(["ALWAYS", "NOT_CLICKED", "CLICKED"]).nullable().optional(),
   message: z.string().trim().min(1).max(1000),
   delayMinutes: z.number().int().min(0).max(1440).optional().default(0),
   condition: z.enum(["ALWAYS", "NOT_CLICKED", "CLICKED"]).optional().default("ALWAYS"),
 })).max(3).refine(
-  (steps) => steps.reduce((total, step) => total + step.delayMinutes, 0) <= 1440,
+  variantDelayWithinWindow,
   "A soma dos atrasos do funil passa de 24h (janela de mensagens do Instagram)."
 );
 
@@ -59,6 +63,7 @@ export const createBody = z
     // 18/11: 1ª DM curta com botão (curiosidade); o toque entrega a dmMessage com o link.
     openingDmMessage: z.string().trim().max(1000).optional().nullable(),
     openingDmVariantB: z.string().trim().min(1).max(640).optional().nullable(),
+    bonusMessageB: z.string().trim().min(1).max(1000).nullable().optional(),
     openingDmButtonLabel: z.string().trim().max(20).optional().nullable(),
     sendFrequency: z.enum(["ONCE_PER_CONTACT", "ONCE_PER_POST"]).optional().default("ONCE_PER_CONTACT"),
     steps: sequenceSteps.optional().default([]),
@@ -212,6 +217,7 @@ export async function createAutomation(account: InstagramAccount, body: unknown)
       openingDmEnabled: Boolean(d.openingDmMessage && d.openingDmButtonLabel),
       openingDmMessage: d.openingDmMessage || null,
       openingDmVariantB: d.openingDmMessage ? d.openingDmVariantB ?? null : null,
+      bonusMessageB: d.openingDmVariantB ? d.bonusMessageB ?? null : null,
       openingDmButtonLabel: d.openingDmButtonLabel || null,
       publicReplyEnabled: d.publicReplies.length > 0,
       publicReplyMessages: d.publicReplies,
@@ -223,7 +229,7 @@ export async function createAutomation(account: InstagramAccount, body: unknown)
       storyReplyTriggerEnabled: d.storyReplyTrigger,
       storyMentionTriggerEnabled: d.storyMentionTrigger,
       ...(d.steps.length
-        ? { steps: { create: d.steps.map((st, i) => ({ order: i + 1, message: st.message, delayMinutes: st.delayMinutes, condition: st.condition })) } }
+        ? { steps: { create: d.steps.map((step, i) => ({ ...step, order: i + 1 })) } }
         : {}),
       isActive: false,
       reportShareSlug: generateReportShareSlug(),
@@ -273,6 +279,7 @@ export const editFunnelBody = z.strictObject({
   followPromptButtonLabel: z.string().trim().min(1).max(20).optional(),
   openingDmMessage: z.string().trim().min(1).max(1000).nullable().optional(),
   openingDmVariantB: z.string().trim().min(1).max(640).nullable().optional(),
+  bonusMessageB: z.string().trim().min(1).max(1000).nullable().optional(),
   openingDmButtonLabel: z.string().trim().min(1).max(20).nullable().optional(),
   steps: sequenceSteps.optional(),
   stopOnReply: z.boolean().optional(),
@@ -295,6 +302,7 @@ const funnelFields = {
   openingDmEnabled: true,
   openingDmMessage: true,
   openingDmVariantB: true,
+  bonusMessageB: true,
   openingDmButtonLabel: true,
   requireFollow: true,
   followPromptMessage: true,
@@ -302,7 +310,7 @@ const funnelFields = {
   stopOnReply: true,
   steps: {
     orderBy: { order: "asc" as const },
-    select: { order: true, message: true, delayMinutes: true, condition: true },
+    select: { order: true, message: true, delayMinutes: true, condition: true, messageB: true, delayMinutesB: true, conditionB: true },
   },
 } as const;
 

@@ -237,6 +237,7 @@ model Automation {
   openingDmMessage           String?
   openingDmButtonLabel       String?
   openingDmVariantB          String?
+  bonusMessageB              String?
   linkButtonLabel            String?
   requireFollow              Boolean       @default(false)
   followPromptMessage        String?
@@ -309,6 +310,9 @@ model AutomationStep {
   /// Quando o passo sai: sempre, só para quem ainda não clicou no link (o
   /// lembrete) ou só para quem já clicou (a pergunta de qualificação).
   condition    StepCondition @default(ALWAYS)
+  messageB     String?
+  delayMinutesB Int?
+  conditionB   StepCondition?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -341,6 +345,7 @@ model DmLog {
   openingTestKey String?
   openingVariant String?
   openingTappedAt DateTime?
+  experimentStage String?
   errorMessage   String?
 
   // The public comment reply is delivered independently of the DM, so its

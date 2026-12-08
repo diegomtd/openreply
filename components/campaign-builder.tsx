@@ -48,6 +48,7 @@ interface LoadedCampaign {
   openingDmEnabled: boolean;
   openingDmMessage: string | null;
   openingDmVariantB?: string | null;
+  bonusMessageB?: string | null;
   openingDmButtonLabel: string | null;
   linkButtonLabel: string | null;
   requireFollow: boolean;
@@ -61,6 +62,9 @@ interface LoadedCampaign {
     message: string;
     delayMinutes: number;
     condition?: StepCondition;
+    messageB?: string | null;
+    delayMinutesB?: number | null;
+    conditionB?: StepCondition | null;
   }[];
   stopOnReply?: boolean;
   publicReplyEnabled: boolean;
@@ -210,6 +214,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
   const [openingDmEnabled, setOpeningDmEnabled] = useState(false);
   const [openingDmMessage, setOpeningDmMessage] = useState("");
   const [openingDmVariantB, setOpeningDmVariantB] = useState("");
+  const [bonusMessageB, setBonusMessageB] = useState("");
   const [openingDmButtonLabel, setOpeningDmButtonLabel] = useState("");
 
   const [dmMessage, setDmMessage] = useState("");
@@ -227,7 +232,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
   // relativo ao anterior.
   const [followUpEnabled, setFollowUpEnabled] = useState(false);
   const [steps, setSteps] = useState<
-    { message: string; delayMinutes: number; condition: StepCondition }[]
+    { message: string; delayMinutes: number; condition: StepCondition; messageB?: string | null; delayMinutesB?: number | null; conditionB?: StepCondition | null }[]
   >([{ message: "", delayMinutes: 0, condition: "ALWAYS" }]);
   // Funil: o robô sai da conversa quando a pessoa responde no meio da sequência.
   const [stopOnReply, setStopOnReply] = useState(false);
@@ -346,6 +351,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
         setOpeningDmEnabled(c.openingDmEnabled);
         setOpeningDmMessage(c.openingDmMessage ?? "");
         setOpeningDmVariantB(c.openingDmVariantB ?? "");
+        setBonusMessageB(c.bonusMessageB ?? "");
         setOpeningDmButtonLabel(c.openingDmButtonLabel ?? "");
         setDmMessage(c.dmMessage);
         setLinkButtonLabel(c.linkButtonLabel ?? "Abrir link");
@@ -370,6 +376,9 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
                 message: step.message,
                 delayMinutes: step.delayMinutes,
                 condition: step.condition ?? ("ALWAYS" as StepCondition),
+                messageB: step.messageB,
+                delayMinutesB: step.delayMinutesB,
+                conditionB: step.conditionB,
               }))
             : c.followUpMessage
               ? [
@@ -433,6 +442,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
     setOpeningDmEnabled(Boolean(st.openingDmMessage));
     setOpeningDmMessage(st.openingDmMessage);
     setOpeningDmVariantB("");
+    setBonusMessageB("");
     setOpeningDmButtonLabel(st.openingDmButtonLabel);
     setDmMessage(st.dmMessage);
     setLinkButtonLabel(st.linkButtonLabel);
@@ -470,6 +480,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
     setOpeningDmEnabled(hasOpening);
     setOpeningDmMessage(row.openingDmMessage ?? "");
     setOpeningDmVariantB("");
+    setBonusMessageB("");
     setOpeningDmButtonLabel(
       row.openingDmButtonLabel || (hasOpening ? "Me manda o link" : "")
     );
@@ -535,6 +546,11 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
     if (!dmMessage.trim()) return setError("Escreva o DM com o link.");
     if (openingDmEnabled && (!openingDmMessage.trim() || !openingDmButtonLabel.trim()))
       return setError("O DM de abertura precisa de mensagem e de texto no botão.");
+    const variantDelay = steps.filter((step) => step.message.trim())
+      .reduce((sum, step) => sum + (step.delayMinutesB ?? step.delayMinutes), 0);
+    if (followUpEnabled && openingDmEnabled && openingDmVariantB.trim() && variantDelay > 1440) {
+      return setError("Os retornos da variação B passam da janela de 24 horas.");
+    }
     if (followUpEnabled && totalStepDelay > 1440)
       return setError(
         "A soma dos atrasos da sequência passa de 24h, que é a janela de mensagens do Instagram."
@@ -559,6 +575,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
       openingDmEnabled,
       openingDmMessage: openingDmEnabled ? openingDmMessage : null,
       openingDmVariantB: openingDmEnabled ? openingDmVariantB.trim() || null : null,
+      bonusMessageB: openingDmEnabled && openingDmVariantB.trim() ? bonusMessageB.trim() || null : null,
       openingDmButtonLabel: openingDmEnabled ? openingDmButtonLabel : null,
       publicReplyEnabled,
       publicReplyMessages: publicReplyEnabled
@@ -579,6 +596,9 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
               message: step.message.trim(),
               delayMinutes: step.delayMinutes,
               condition: step.condition,
+              messageB: step.messageB?.trim() || null,
+              delayMinutesB: step.delayMinutesB ?? null,
+              conditionB: step.conditionB ?? null,
             }))
             .filter((step) => step.message)
         : [],
@@ -1054,6 +1074,16 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
                   className="w-full rounded-lg border border-border bg-surface p-3 text-sm"
                   placeholder="Preencha para dividir a abertura A/B entre os contatos" />
               </label>
+              {openingDmVariantB.trim() && (
+                <label className="grid gap-1 text-sm">
+                  Mensagem B para entregar o bônus
+                  <textarea value={bonusMessageB} rows={2} maxLength={1000}
+                    onChange={(event) => setBonusMessageB(event.target.value)}
+                    className="w-full rounded-lg border border-border bg-surface p-3 text-sm"
+                    placeholder="Vazio usa a mensagem principal do bônus" />
+                </label>
+              )}
+
 
                 <input
                   value={openingDmButtonLabel}
@@ -1278,6 +1308,30 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
                         <option value="CLICKED">quem já clicou no link</option>
                       </select>
                     </div>
+                    {openingDmEnabled && openingDmVariantB.trim() && (
+                      <fieldset className="grid gap-2 rounded-lg border border-border p-3">
+                        <legend className="px-1 text-xs text-muted">Retorno da variação B</legend>
+                        <textarea aria-label="Mensagem alternativa" value={step.messageB ?? ""} rows={2} maxLength={1000}
+                          placeholder="Vazio usa a mensagem deste passo"
+                          className="rounded-lg border border-border bg-surface p-2 text-sm"
+                          onChange={(event) => setSteps((current) => current.map((item, i) =>
+                            i === index ? { ...item, messageB: event.target.value } : item))} />
+                        <div className="grid gap-2 sm:grid-cols-[8rem_1fr]">
+                          <input aria-label="Atraso da variação B em minutos" type="number" min={0} max={1440}
+                            value={step.delayMinutesB ?? ""} placeholder="Mesmo atraso"
+                            className="min-w-0 rounded-lg border border-border bg-surface p-2 text-sm"
+                            onChange={(event) => setSteps((current) => current.map((item, i) =>
+                              i === index ? { ...item, delayMinutesB: event.target.value ? event.target.valueAsNumber : null } : item))} />
+                          <select aria-label="Condição da variação B" value={step.conditionB ?? ""}
+                            className="min-w-0 rounded-lg border border-border bg-surface p-2 text-sm"
+                            onChange={(event) => setSteps((current) => current.map((item, i) =>
+                              i === index ? { ...item, conditionB: (event.target.value as StepCondition) || null } : item))}>
+                            <option value="">Mesma condição</option><option value="ALWAYS">Todos</option>
+                            <option value="NOT_CLICKED">Quem ainda não clicou</option><option value="CLICKED">Quem clicou</option>
+                          </select>
+                        </div>
+                      </fieldset>
+                    )}
                   </div>
                 ))}
 

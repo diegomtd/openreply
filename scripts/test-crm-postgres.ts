@@ -451,7 +451,7 @@ async function verifyInstagramMcp() {
   assert.equal(automation.liveCommentTriggerEnabled, true);
   assert.equal(automation.requireFollow, true);
   assert.equal(automation.stopOnReply, true);
-  assert.deepEqual(automation.steps, steps);
+  assert.deepEqual(automation.steps.map(({ message, delayMinutes, condition }) => ({ message, delayMinutes, condition })), steps);
   const experimentCampaign = await prisma.automation.findUniqueOrThrow({ where: { id: campaignId } });
   const openingTest = openingTestKey(experimentCampaign);
   assert.ok(openingTest);

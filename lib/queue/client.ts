@@ -6,6 +6,7 @@
 
 import { Queue } from "bullmq";
 import Redis from "ioredis";
+import type { CampaignVariant } from "@/lib/funnels/opening-experiment";
 import type { MessageTrigger } from "@/lib/meta/webhook";
 
 let connection: Redis | null = null;
@@ -66,6 +67,7 @@ export interface ProcessFollowUpJob {
   chainStartedAt?: string | null;
   /** ISO de um toque elegível recebido pelo webhook, quando houve botão. */
   interactionAt?: string | null;
+  experiment?: CampaignVariant;
 }
 
 // An inbound message from a user — a plain DM, a reply to one of the account's

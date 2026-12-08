@@ -6,6 +6,7 @@ import { prisma } from "@/lib/db/client";
 import { calculateCtr, normalizeTopKeywords } from "@/lib/tracking/analytics";
 import { buildTrackedUrl } from "@/lib/tracking/message";
 import { generateTrackedLinkSlug } from "@/lib/tracking/server";
+import { variantDelayWithinWindow } from "@/lib/funnels/opening-experiment";
 import { openingExperimentStats } from "@/lib/funnels/opening-experiment-store";
 import { buildReportUrl, generateReportShareSlug } from "@/lib/reports/share";
 import { planAccountMove } from "@/lib/automations/move-account";
@@ -36,6 +37,7 @@ const createAutomationSchema = z
     openingDmEnabled: z.boolean().optional().default(false),
     openingDmMessage: z.string().max(1000).optional().nullable(),
     openingDmVariantB: z.string().trim().max(640).optional().nullable(),
+    bonusMessageB: z.string().trim().max(1000).optional().nullable(),
     openingDmButtonLabel: z.string().max(64).optional().nullable(),
     linkButtonLabel: z.string().max(20).optional().nullable(),
     requireFollow: z.boolean().optional().default(false),
@@ -47,6 +49,9 @@ const createAutomationSchema = z
       .array(
         z.object({
           message: z.string().min(1).max(1000),
+          messageB: z.string().trim().min(1).max(1000).nullable().optional(),
+          delayMinutesB: z.number().int().min(0).max(1440).nullable().optional(),
+          conditionB: z.enum(["ALWAYS", "NOT_CLICKED", "CLICKED"]).nullable().optional(),
           delayMinutes: z.number().int().min(0).max(1440).optional().default(0),
           // Lembrete só para quem não clicou, pergunta só para quem clicou.
           condition: z
@@ -120,8 +125,7 @@ const createAutomationSchema = z
   // passos são recusados pela Meta sem nada que o usuário possa fazer.
   .refine(
     (d) =>
-      d.steps.reduce((total, step) => total + (step.delayMinutes ?? 0), 0) <=
-      1440,
+      variantDelayWithinWindow(d.steps),
     {
       message:
         "A soma dos atrasos da sequência passa de 24h, que é a janela de mensagens do Instagram",
@@ -158,6 +162,7 @@ const updateAutomationSchema = z.object({
   openingDmEnabled: z.boolean().optional(),
   openingDmMessage: z.string().max(1000).optional().nullable(),
   openingDmVariantB: z.string().trim().max(640).optional().nullable(),
+  bonusMessageB: z.string().trim().max(1000).optional().nullable(),
   openingDmButtonLabel: z.string().max(64).optional().nullable(),
   linkButtonLabel: z.string().max(20).optional().nullable(),
   requireFollow: z.boolean().optional(),
@@ -167,6 +172,9 @@ const updateAutomationSchema = z.object({
     .array(
       z.object({
         message: z.string().min(1).max(1000),
+        messageB: z.string().trim().min(1).max(1000).nullable().optional(),
+          delayMinutesB: z.number().int().min(0).max(1440).nullable().optional(),
+          conditionB: z.enum(["ALWAYS", "NOT_CLICKED", "CLICKED"]).nullable().optional(),
         delayMinutes: z.number().int().min(0).max(1440).optional().default(0),
         condition: z
           .enum(["ALWAYS", "NOT_CLICKED", "CLICKED"])
@@ -175,6 +183,7 @@ const updateAutomationSchema = z.object({
       })
     )
     .max(3)
+    .refine(variantDelayWithinWindow, "A sequência passa da janela de 24 horas.")
     .optional(),
   stopOnReply: z.boolean().optional(),
   publicReplyEnabled: z.boolean().optional(),
@@ -251,7 +260,7 @@ export async function GET(request: NextRequest) {
         orderBy: { createdAt: "asc" },
       },
       steps: {
-        select: { order: true, message: true, delayMinutes: true },
+        select: { order: true, message: true, delayMinutes: true, condition: true, messageB: true, delayMinutesB: true, conditionB: true },
         orderBy: { order: "asc" },
       },
     },
@@ -507,6 +516,9 @@ export async function POST(request: NextRequest) {
       message: step.message.trim(),
       delayMinutes: Math.max(0, Math.min(1440, step.delayMinutes ?? 0)),
       condition: step.condition ?? "ALWAYS",
+      messageB: step.messageB,
+      delayMinutesB: step.delayMinutesB,
+      conditionB: step.conditionB,
     }))
     .filter((step) => step.message)
     .map((step, index) => ({ ...step, order: index + 1 }));
@@ -529,6 +541,7 @@ export async function POST(request: NextRequest) {
       dmMessage: parsed.data.dmMessage,
       openingDmEnabled,
       openingDmVariantB: openingDmEnabled ? parsed.data.openingDmVariantB || null : null,
+      bonusMessageB: openingDmEnabled && parsed.data.openingDmVariantB ? parsed.data.bonusMessageB || null : null,
       openingDmMessage: openingDmEnabled
         ? parsed.data.openingDmMessage || null
         : null,
@@ -741,6 +754,9 @@ export async function PATCH(request: NextRequest) {
         message: step.message.trim(),
         delayMinutes: Math.max(0, Math.min(1440, step.delayMinutes ?? 0)),
         condition: step.condition ?? "ALWAYS",
+        messageB: step.messageB,
+        delayMinutesB: step.delayMinutesB,
+        conditionB: step.conditionB,
       }))
       .filter((step) => step.message)
       .map((step, index) => ({ ...step, order: index + 1 }));
