@@ -37,7 +37,7 @@ function formatTime(iso: string | null): string {
 }
 
 export default function InboxPage() {
-  const [accounts, setAccounts] = useState<AccountOption[]>([]);
+  const [accounts, setAccounts] = useState<(AccountOption & { easyManaged?: boolean })[]>([]);
   const [crmTarget] = useState(() => {
     if (typeof window === "undefined") return null;
     const query = new URLSearchParams(window.location.search);
@@ -53,6 +53,7 @@ export default function InboxPage() {
     return new URLSearchParams(window.location.search).get("conta") ?? window.sessionStorage.getItem("inbox:selectedAccount") ?? "";
   });
 
+  const receiveOnly = accounts.some((profile) => profile.id === selectedAccountId && profile.easyManaged);
   const [conversations, setConversations] = useState<ConversationListItem[]>([]);
   const [convLoading, setConvLoading] = useState(true);
   const [convError, setConvError] = useState<string | null>(null);
@@ -401,7 +402,11 @@ export default function InboxPage() {
                 {sendError && (
                   <p className="mb-2 text-xs text-error">{sendError}</p>
                 )}
-                <div className="flex items-end gap-2">
+                {receiveOnly ? (
+                  <a className="text-sm text-accent" href="https://www.instagram.com/direct/inbox/" target="_blank" rel="noreferrer">
+                    Responder no Instagram
+                  </a>
+                ) : <div className="flex items-end gap-2">
                   <textarea
                     value={draft}
                     onChange={(e) => setDraft(e.target.value)}
@@ -418,7 +423,7 @@ export default function InboxPage() {
                   >
                     {sending ? "Enviando…" : "Enviar"}
                   </button>
-                </div>
+                </div>}
               </div>
             </>
           )}

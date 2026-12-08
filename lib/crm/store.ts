@@ -83,7 +83,7 @@ export async function loadCrmBoard(args: CrmBoardScope & {
         id: true, igsid: true, username: true, name: true, instagramAccountId: true,
         lastInboundMessageAt: true, crmStage: true, crmPaused: true, crmAssigneeId: true,
         sourceMediaId: true, inboundRef: true, inboundAdId: true, welcomeSelection: true, optedOut: true,
-        instagramAccount: { select: { username: true, tokenInvalidAt: true } },
+        instagramAccount: { select: { username: true, tokenInvalidAt: true, easyConnection: { select: { id: true } } } },
         sourceAutomation: { select: { name: true, postId: true, postUrl: true } },
         crmFollowUps: {
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -178,7 +178,7 @@ export async function updateCrm(workspaceId: string, action: z.infer<typeof crmA
         where,
         select: {
           crmStage: true, crmPaused: true, optedOut: true, lastInboundAt: true, lastInboundMessageAt: true,
-          instagramAccount: { select: { tokenInvalidAt: true } },
+          instagramAccount: { select: { tokenInvalidAt: true, easyConnection: { select: { id: true } } } },
         },
       });
       if (!contact) return { status: 404, error: "Contato não encontrado." };
@@ -246,6 +246,9 @@ export async function updateCrm(workspaceId: string, action: z.infer<typeof crmA
       if (!(dueAt > now)) return { status: 400, error: "Escolha um horário futuro." };
 
       if (action.automatic) {
+        if (contact.instagramAccount.easyConnection) {
+          return conflict("Agende uma tarefa de retorno para perfis EasyCoexistence. Os retornos automáticos são configurados no fluxo do provedor.");
+        }
         const window = crmWindow(contact.lastInboundMessageAt, now);
         if (!window.open || !window.closesAt || dueAt >= window.closesAt) {
           return conflict("A mensagem precisa sair dentro da janela de 24 horas. Agende uma tarefa para outro horário.");

@@ -141,7 +141,7 @@ export default async function CrmPage({ searchParams }: { searchParams: Params }
                           stage: contact.crmStage,
                           paused: contact.crmPaused,
                           optedOut: contact.optedOut,
-                          connected: !contact.instagramAccount.tokenInvalidAt,
+                          connected: !contact.instagramAccount.tokenInvalidAt && !contact.instagramAccount.easyConnection,
                           assigneeId: contact.crmAssigneeId,
                           origin: contact.sourceMediaId
                             ? (source?.name ?? "Publicação") + " · " + contact.sourceMediaId

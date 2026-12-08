@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useState } from "react";
 import type { AccountOption } from "@/components/account-select";
 import { InstagramConnectNotice } from "@/components/instagram-connect-notice";
+import { EasyInstagramSettings } from "@/components/easy-instagram-settings";
 import { InstagramWelcomeSettings } from "@/components/instagram-welcome-settings";
 import { WORKSPACE_ROLE_LABELS, WORKSPACE_TEAM_ROLES, canGrantWorkspaceRole, type WorkspaceTeamRole } from "@/lib/workspace-permissions";
 import AparenciaForm from "@/components/aparencia-form";
@@ -405,6 +406,7 @@ export default function SettingsPage() {
           ))}
         </section>
       )}
+      <EasyInstagramSettings canConnect={canManageMembers} />
       <AparenciaForm podeEditar={canManageMembers} />
 
       <section className="panel p-4 sm:p-6">

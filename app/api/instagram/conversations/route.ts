@@ -1,5 +1,6 @@
 import { canOperateInbox } from "@/lib/workspace-permissions";
 import { getCurrentWorkspaceContext } from "@/lib/workspace-access";
+import { listEasyInstagramConversations } from "@/lib/easy-instagram/inbox";
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentWorkspaceId } from "@/lib/auth";
 import { getWorkspaceInstagramAccount } from "@/lib/instagram-accounts";
@@ -24,7 +25,7 @@ export interface ConversationListItem {
 
 export interface ConversationsResponse {
   conversations: ConversationListItem[];
-  account: { id: string; username: string; instagramId: string };
+  account: { id: string; username: string; instagramId: string; sendSupported?: boolean };
 }
 
 // List the account's DM conversations for the inbox.
@@ -39,13 +40,22 @@ export async function GET(request: NextRequest) {
 
   const account = await getWorkspaceInstagramAccount(
     workspaceId,
-    request.nextUrl.searchParams.get("instagramAccountId")
+    request.nextUrl.searchParams.get("instagramAccountId"),
+    true
   );
   if (!account) {
     return NextResponse.json(
       { success: false, error: "Instagram account not connected." },
       { status: 400 }
     );
+  }
+
+  if (!account.accessToken) {
+    const data: ConversationsResponse = {
+      conversations: await listEasyInstagramConversations(account),
+      account: { id: account.id, username: account.username, instagramId: account.instagramId, sendSupported: false },
+    };
+    return NextResponse.json({ success: true, data });
   }
 
   try {
@@ -131,13 +141,20 @@ export async function POST(request: NextRequest) {
 
   const account = await getWorkspaceInstagramAccount(
     workspaceId,
-    body.instagramAccountId ?? null
+    body.instagramAccountId ?? null,
+    true
   );
   if (!account) {
     return NextResponse.json(
       { success: false, error: "Instagram account not connected." },
       { status: 400 }
     );
+  }
+
+  if (!account.accessToken) {
+    return NextResponse.json({
+      success: false, error: "O perfil EasyCoexistence recebe mensagens aqui. Para responder manualmente, abra o Instagram.",
+    }, { status: 409 });
   }
 
   try {

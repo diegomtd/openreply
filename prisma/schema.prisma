@@ -109,6 +109,7 @@ model Workspace {
   contacts          Contact[]
   broadcasts        Broadcast[]
   platformOffers    PlatformOffer[]
+  easyConnectSessions EasyInstagramConnectSession[]
 
   @@index([ownerId])
 }
@@ -177,6 +178,8 @@ model InstagramAccount {
   dmLogs            DmLog[]
   linkClicks        LinkClick[]
   followerSnapshots FollowerSnapshot[]
+  easyConnection    EasyInstagramChannel?
+  easyMessages      EasyInstagramMessage[]
   contacts          Contact[]
   broadcasts        Broadcast[]
 
@@ -485,7 +488,8 @@ model Contact {
   sourceAutomation    Automation?              @relation("ContactSource", fields: [sourceAutomationId], references: [id], onDelete: SetNull)
   broadcastRecipients BroadcastRecipient[]
   linkClicks          LinkClick[]
-  crmFollowUps        CrmFollowUp[]
+  easyMessages         EasyInstagramMessage[]
+  crmFollowUps         CrmFollowUp[]
 
   @@unique([instagramAccountId, igsid])
   @@index([workspaceId])
@@ -812,4 +816,45 @@ model PlatformOfferActivity {
 
   @@id([offerId, userId])
   @@index([userId])
+}
+
+
+model EasyInstagramConnectSession {
+  id          String    @id
+  workspaceId String
+  userId      String
+  externalRef String    @unique
+  expiresAt   DateTime
+  completedAt DateTime?
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@index([workspaceId, userId])
+}
+
+model EasyInstagramChannel {
+  id               String    @id
+  accountId        String    @unique
+  signingSecret    String?
+  registeringAt    DateTime?
+  lastEventAt      DateTime?
+
+  account InstagramAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+}
+
+model EasyInstagramMessage {
+  instagramAccountId String
+  metaId             String
+  contactId          String
+  text               String?
+  fromMe             Boolean
+  sentAt             DateTime
+  deletedAt          DateTime?
+
+  account InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
+  contact Contact          @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@id([instagramAccountId, metaId])
+  @@index([contactId, sentAt])
 }

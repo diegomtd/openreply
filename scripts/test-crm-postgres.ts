@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHmac, randomUUID } from "node:crypto";
+import { encryptToken } from "../lib/meta/oauth";
 import { setTimeout as delay } from "node:timers/promises";
 import { openingTestKey } from "../lib/funnels/opening-experiment";
 import { hashPassword } from "../lib/auth/password";
@@ -224,6 +225,43 @@ async function verifyPlatform(ownerEmail: string, ownerPassword: string) {
   assert.ok(!(await dashboard()).includes(title));
   assert.equal(await prisma.platformAuditEvent.count({ where: { actorUserId: operator.id } }), 10);
   console.log("Admin: autorização, auditoria, revogação de sessão e oferta por workspace conferidas.");
+}
+
+async function verifyEasyRelay() {
+  const channelId = "a0600760-0582-4939-b395-d2c37beacb3e";
+  const accountId = "crm-easy-fixture";
+  const secret = "fixture-secret-only-for-integration";
+  const ig = "990033";
+  await prisma.instagramAccount.create({
+    data: {
+      id: accountId, workspaceId: main.workspace, instagramId: ig,
+      username: "easy-fixture", accessToken: "", webhookSubscribed: true,
+      easyConnection: { create: { id: channelId, signingSecret: encryptToken(secret) } },
+    },
+  });
+  const timestamp = Date.now() - 100;
+  const raw = JSON.stringify({
+    platform: "instagram", account_id: channelId, external_id: ig,
+    entry: { id: ig, messaging: [{
+      sender: { id: "990044" }, recipient: { id: ig }, timestamp,
+      message: { mid: "easy-fixture-1", text: "Teste", referral: { ref: "campanha-teste" } },
+    }] },
+  });
+  const seconds = String(Math.floor(Date.now() / 1000));
+  const sig = "t=" + seconds + ",v1=" + createHmac("sha256", secret).update(seconds + "." + raw).digest("hex");
+  const send = (signature: string) => fetch(origin + "/api/webhook/easycoexistence/" + channelId, {
+    method: "POST", body: raw, headers: { "x-ec-signature": signature },
+  });
+  assert.equal((await send("invalid")).status, 401);
+  assert.equal((await send(sig)).status, 204);
+  assert.equal((await send(sig)).status, 204);
+  const stored = await prisma.easyInstagramMessage.findMany({
+    where: { instagramAccountId: accountId }, include: { contact: true },
+  });
+  assert.equal(stored.length, 1);
+  assert.equal(stored[0].contact.inboundRef, "campanha-teste");
+  assert.equal(stored[0].contact.lastInboundMessageAt?.getTime(), timestamp);
+  console.log("Easy: assinatura, deduplicação, origem e janela verificadas no PostgreSQL.");
 }
 
 async function verifyDirectAttribution() {
@@ -513,6 +551,7 @@ async function verify() {
   await verifyInstagramMcp();
   await verifyPlatform(email, password);
   await verifyDirectAttribution();
+  await verifyEasyRelay();
 
   const report = await crmSummary(main.workspace);
   assert.deepEqual(report.publicacoes, [{ idPublicacao: "reel-do-piloto", leads: 1 }]);

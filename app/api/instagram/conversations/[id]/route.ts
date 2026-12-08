@@ -1,3 +1,4 @@
+import { readEasyInstagramThread } from "@/lib/easy-instagram/inbox";
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentWorkspaceId } from "@/lib/auth";
 import { getWorkspaceInstagramAccount } from "@/lib/instagram-accounts";
@@ -32,13 +33,21 @@ export async function GET(request: NextRequest, { params }: RouteProps) {
 
   const account = await getWorkspaceInstagramAccount(
     workspaceId,
-    request.nextUrl.searchParams.get("instagramAccountId")
+    request.nextUrl.searchParams.get("instagramAccountId"),
+    true
   );
   if (!account) {
     return NextResponse.json(
       { success: false, error: "Instagram account not connected." },
       { status: 400 }
     );
+  }
+
+  if (!account.accessToken) {
+    const messages = await readEasyInstagramThread(account, conversationId);
+    return messages
+      ? NextResponse.json({ success: true, data: { messages } })
+      : NextResponse.json({ success: false, error: "Conversa indisponível." }, { status: 404 });
   }
 
   try {

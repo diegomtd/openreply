@@ -9,10 +9,10 @@ export async function canConnectInstagramAccount({
 }) {
   const existingAccount = await prisma.instagramAccount.findUnique({
     where: { instagramId },
-    select: { workspaceId: true },
+    select: { workspaceId: true, accessToken: true },
   });
 
-  if (existingAccount && existingAccount.workspaceId !== workspaceId) {
+  if (existingAccount && (existingAccount.workspaceId !== workspaceId || existingAccount.accessToken === "")) {
     return {
       allowed: false,
       reason: "already_connected" as const,
@@ -27,16 +27,18 @@ export async function canConnectInstagramAccount({
 
 export async function getWorkspaceInstagramAccount(
   workspaceId: string,
-  instagramAccountId?: string | null
+  instagramAccountId?: string | null,
+  includeEasy = false
 ) {
+  const source = includeEasy ? {} : { accessToken: { not: "" } };
   if (instagramAccountId && instagramAccountId !== "all") {
     return prisma.instagramAccount.findFirst({
-      where: { id: instagramAccountId, workspaceId },
+      where: { id: instagramAccountId, workspaceId, ...source },
     });
   }
 
   return prisma.instagramAccount.findFirst({
-    where: { workspaceId },
+    where: { workspaceId, ...source },
     orderBy: { connectedAt: "desc" },
   });
 }

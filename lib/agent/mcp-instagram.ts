@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { easyOperation, easyWorkspaceStatus, inspectEasyWorkspaceAccount, operateEasyWorkspaceAccount } from "@/lib/easy-instagram/operations";
 import { openingExperimentStats } from "@/lib/funnels/opening-experiment-store";
 import { prisma } from "@/lib/db/client";
 import { welcomeFlowSchema } from "@/lib/instagram/welcome";
@@ -89,6 +90,20 @@ export const instagramMcpOperations = [
       return automation
         ? ok({ variacoes: await openingExperimentStats(workspaceId, automation) })
         : { status: 404, body: { error: "Campanha não encontrada." } };
+    }),
+  operation("instagram_easy_consultar", "Lista perfis na EasyCoexistence ou consulta campanhas e publicações de um perfil desse provedor.",
+    z.strictObject({ conta: id.optional() }), true, async (workspaceId, args) => args.conta
+      ? inspectEasyWorkspaceAccount(workspaceId, args.conta)
+      : ok(await easyWorkspaceStatus(workspaceId))),
+  operation("instagram_easy_operar", "Salva rascunhos, simula, ativa campanhas e publica pelo provedor EasyCoexistence. A ativação e divulgação exigem solicitação explícita.",
+    z.strictObject({ comando: easyOperation }), false, async (workspaceId, args) => {
+      if (args.comando.action === "status" && args.comando.enabled && process.env.OPENREPLY_AGENT_CAN_ACTIVATE !== "1") {
+        return { status: 403, body: { error: "A ativação pelo MCP está desabilitada." } };
+      }
+      if (args.comando.action === "publish" && process.env.OPENREPLY_AGENT_CAN_PUBLISH !== "1") {
+        return { status: 403, body: { error: "A publicação pelo MCP está desabilitada." } };
+      }
+      return operateEasyWorkspaceAccount(workspaceId, args.comando);
     }),
   operation("instagram_logs", "Consulta envios, falhas e pendências das campanhas.",
     z.strictObject({ desde: z.iso.datetime().optional(), limite: z.number().int().min(1).max(500).optional() }),
