@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { auditPlatformAction } from "@/lib/platform/audit";
 import { prisma } from "@/lib/db/client";
 import { normalizeInvitationEmail } from "@/lib/workspace-invitations";
 
@@ -33,8 +34,8 @@ export async function POST(request: NextRequest) {
   }
 
   if (invitation.expiresAt <= new Date()) {
-    await prisma.workspaceInvitation.update({
-      where: { id: invitation.id },
+    await prisma.workspaceInvitation.updateMany({
+      where: { id: invitation.id, token, status: "PENDING" },
       data: { status: "EXPIRED" },
     });
     return NextResponse.json(
@@ -50,26 +51,27 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  await prisma.$transaction([
-    prisma.workspaceMember.upsert({
-      where: {
-        workspaceId_userId: {
-          workspaceId: invitation.workspaceId,
-          userId: session.user.id,
-        },
-      },
-      create: {
-        workspaceId: invitation.workspaceId,
-        userId: session.user.id,
-        role: invitation.role,
-      },
-      update: { role: invitation.role },
-    }),
-    prisma.workspaceInvitation.update({
-      where: { id: invitation.id },
-      data: { status: "ACCEPTED", acceptedAt: new Date() },
-    }),
-  ]);
+  const userId = session.user.id;
+  const accepted = await prisma.$transaction(async (tx) => {
+    const now = new Date();
+    const update = await tx.workspaceInvitation.updateMany({
+      where: { id: invitation.id, token, status: "PENDING", expiresAt: { gt: now } },
+      data: { status: "ACCEPTED", acceptedAt: now },
+    });
+    if (!update.count) return false;
+    await tx.workspaceMember.createMany({
+      data: [{ workspaceId: invitation.workspaceId, userId, role: invitation.role }],
+      skipDuplicates: true,
+    });
+    await auditPlatformAction(tx, {
+      actorUserId: userId, workspaceId: invitation.workspaceId,
+      subjectId: invitation.id, action: "invitation.accepted",
+    });
+    return true;
+  });
+  if (!accepted) {
+    return NextResponse.json({ success: false, error: "Invitation is no longer available" }, { status: 409 });
+  }
 
   return NextResponse.json({
     success: true,

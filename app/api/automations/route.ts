@@ -1,3 +1,4 @@
+import { canEditCampaigns } from "@/lib/workspace-permissions";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentWorkspaceId } from "@/lib/auth";
@@ -5,10 +6,11 @@ import { prisma } from "@/lib/db/client";
 import { calculateCtr, normalizeTopKeywords } from "@/lib/tracking/analytics";
 import { buildTrackedUrl } from "@/lib/tracking/message";
 import { generateTrackedLinkSlug } from "@/lib/tracking/server";
+import { variantDelayWithinWindow } from "@/lib/funnels/opening-experiment";
+import { openingExperimentStats } from "@/lib/funnels/opening-experiment-store";
 import { buildReportUrl, generateReportShareSlug } from "@/lib/reports/share";
 import { planAccountMove } from "@/lib/automations/move-account";
 import {
-  canManageWorkspace,
   getCurrentWorkspaceContext,
 } from "@/lib/workspace-access";
 
@@ -28,11 +30,14 @@ const createAutomationSchema = z
     keywords: z.array(z.string().min(1).max(50)).max(10).optional().default([]),
     matchAnyWord: z.boolean().optional().default(false),
     dmTriggerEnabled: z.boolean().optional().default(false),
+    liveCommentTriggerEnabled: z.boolean().optional().default(false),
     storyReplyTriggerEnabled: z.boolean().optional().default(false),
     storyMentionTriggerEnabled: z.boolean().optional().default(false),
     dmMessage: z.string().min(1).max(1000),
     openingDmEnabled: z.boolean().optional().default(false),
     openingDmMessage: z.string().max(1000).optional().nullable(),
+    openingDmVariantB: z.string().trim().max(640).optional().nullable(),
+    bonusMessageB: z.string().trim().max(1000).optional().nullable(),
     openingDmButtonLabel: z.string().max(64).optional().nullable(),
     linkButtonLabel: z.string().max(20).optional().nullable(),
     requireFollow: z.boolean().optional().default(false),
@@ -44,6 +49,9 @@ const createAutomationSchema = z
       .array(
         z.object({
           message: z.string().min(1).max(1000),
+          messageB: z.string().trim().min(1).max(1000).nullable().optional(),
+          delayMinutesB: z.number().int().min(0).max(1440).nullable().optional(),
+          conditionB: z.enum(["ALWAYS", "NOT_CLICKED", "CLICKED"]).nullable().optional(),
           delayMinutes: z.number().int().min(0).max(1440).optional().default(0),
           // Lembrete só para quem não clicou, pergunta só para quem clicou.
           condition: z
@@ -97,12 +105,13 @@ const createAutomationSchema = z
       d.matchAnyPost ||
       d.pendingNextReel ||
       Boolean(d.postId) ||
+      d.liveCommentTriggerEnabled ||
       d.dmTriggerEnabled ||
       d.storyReplyTriggerEnabled ||
       d.storyMentionTriggerEnabled,
     {
       message:
-        "Escolha um post/reel, ou ligue um gatilho de DM, resposta de story ou menção",
+        "Escolha um post, uma live ou um gatilho de Direct ou story.",
       path: ["postId"],
     }
   )
@@ -116,8 +125,7 @@ const createAutomationSchema = z
   // passos são recusados pela Meta sem nada que o usuário possa fazer.
   .refine(
     (d) =>
-      d.steps.reduce((total, step) => total + (step.delayMinutes ?? 0), 0) <=
-      1440,
+      variantDelayWithinWindow(d.steps),
     {
       message:
         "A soma dos atrasos da sequência passa de 24h, que é a janela de mensagens do Instagram",
@@ -147,11 +155,14 @@ const updateAutomationSchema = z.object({
   keywords: z.array(z.string().min(1).max(50)).max(10).optional(),
   matchAnyWord: z.boolean().optional(),
   dmTriggerEnabled: z.boolean().optional(),
+  liveCommentTriggerEnabled: z.boolean().optional(),
   storyReplyTriggerEnabled: z.boolean().optional(),
   storyMentionTriggerEnabled: z.boolean().optional(),
   dmMessage: z.string().min(1).max(1000).optional(),
   openingDmEnabled: z.boolean().optional(),
   openingDmMessage: z.string().max(1000).optional().nullable(),
+  openingDmVariantB: z.string().trim().max(640).optional().nullable(),
+  bonusMessageB: z.string().trim().max(1000).optional().nullable(),
   openingDmButtonLabel: z.string().max(64).optional().nullable(),
   linkButtonLabel: z.string().max(20).optional().nullable(),
   requireFollow: z.boolean().optional(),
@@ -161,6 +172,9 @@ const updateAutomationSchema = z.object({
     .array(
       z.object({
         message: z.string().min(1).max(1000),
+        messageB: z.string().trim().min(1).max(1000).nullable().optional(),
+          delayMinutesB: z.number().int().min(0).max(1440).nullable().optional(),
+          conditionB: z.enum(["ALWAYS", "NOT_CLICKED", "CLICKED"]).nullable().optional(),
         delayMinutes: z.number().int().min(0).max(1440).optional().default(0),
         condition: z
           .enum(["ALWAYS", "NOT_CLICKED", "CLICKED"])
@@ -169,6 +183,7 @@ const updateAutomationSchema = z.object({
       })
     )
     .max(3)
+    .refine(variantDelayWithinWindow, "A sequência passa da janela de 24 horas.")
     .optional(),
   stopOnReply: z.boolean().optional(),
   publicReplyEnabled: z.boolean().optional(),
@@ -212,6 +227,12 @@ export async function GET(request: NextRequest) {
       { status: 401 }
     );
   }
+  const experimentFor = request.nextUrl.searchParams.get("experimento");
+  if (experimentFor) {
+    const campaign = await prisma.automation.findFirst({ where: { id: experimentFor, workspaceId } });
+    if (!campaign) return NextResponse.json({ success: false }, { status: 404 });
+    return NextResponse.json({ success: true, data: await openingExperimentStats(workspaceId, campaign) });
+  }
   const instagramAccountId =
     request.nextUrl.searchParams.get("instagramAccountId");
   const accountFilter =
@@ -239,7 +260,7 @@ export async function GET(request: NextRequest) {
         orderBy: { createdAt: "asc" },
       },
       steps: {
-        select: { order: true, message: true, delayMinutes: true },
+        select: { order: true, message: true, delayMinutes: true, condition: true, messageB: true, delayMinutesB: true, conditionB: true },
         orderBy: { order: "asc" },
       },
     },
@@ -389,7 +410,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  if (!canManageWorkspace(context.role)) {
+  if (!canEditCampaigns(context.role)) {
     return NextResponse.json(
       { success: false, error: "Only owners and admins can create campaigns" },
       { status: 403 }
@@ -424,10 +445,10 @@ export async function POST(request: NextRequest) {
     }),
     requestedInstagramAccountId
       ? prisma.instagramAccount.findFirst({
-          where: { id: requestedInstagramAccountId, workspaceId },
+          where: { id: requestedInstagramAccountId, workspaceId, accessToken: { not: "" } },
         })
       : prisma.instagramAccount.findFirst({
-          where: { workspaceId },
+          where: { workspaceId, accessToken: { not: "" } },
           orderBy: { connectedAt: "desc" },
         }),
   ]);
@@ -495,6 +516,9 @@ export async function POST(request: NextRequest) {
       message: step.message.trim(),
       delayMinutes: Math.max(0, Math.min(1440, step.delayMinutes ?? 0)),
       condition: step.condition ?? "ALWAYS",
+      messageB: step.messageB,
+      delayMinutesB: step.delayMinutesB,
+      conditionB: step.conditionB,
     }))
     .filter((step) => step.message)
     .map((step, index) => ({ ...step, order: index + 1 }));
@@ -511,10 +535,13 @@ export async function POST(request: NextRequest) {
       keywords: matchAnyWord ? [] : parsed.data.keywords,
       matchAnyWord,
       dmTriggerEnabled: parsed.data.dmTriggerEnabled,
+      liveCommentTriggerEnabled: parsed.data.liveCommentTriggerEnabled,
       storyReplyTriggerEnabled: parsed.data.storyReplyTriggerEnabled,
       storyMentionTriggerEnabled: parsed.data.storyMentionTriggerEnabled,
       dmMessage: parsed.data.dmMessage,
       openingDmEnabled,
+      openingDmVariantB: openingDmEnabled ? parsed.data.openingDmVariantB || null : null,
+      bonusMessageB: openingDmEnabled && parsed.data.openingDmVariantB ? parsed.data.bonusMessageB || null : null,
       openingDmMessage: openingDmEnabled
         ? parsed.data.openingDmMessage || null
         : null,
@@ -572,7 +599,7 @@ export async function PATCH(request: NextRequest) {
     );
   }
 
-  if (!canManageWorkspace(context.role)) {
+  if (!canEditCampaigns(context.role)) {
     return NextResponse.json(
       { success: false, error: "Only owners and admins can update campaigns" },
       { status: 403 }
@@ -646,7 +673,7 @@ export async function PATCH(request: NextRequest) {
         postId: existing.postId,
         matchAnyPost: existing.matchAnyPost,
         pendingNextReel: existing.pendingNextReel,
-        dmTriggerEnabled: existing.dmTriggerEnabled,
+        dmTriggerEnabled: existing.dmTriggerEnabled || existing.liveCommentTriggerEnabled,
         storyReplyTriggerEnabled: existing.storyReplyTriggerEnabled,
         storyMentionTriggerEnabled: existing.storyMentionTriggerEnabled,
       },
@@ -654,7 +681,8 @@ export async function PATCH(request: NextRequest) {
         postId: automationData.postId,
         matchAnyPost: automationData.matchAnyPost,
         pendingNextReel: automationData.pendingNextReel,
-        dmTriggerEnabled: automationData.dmTriggerEnabled,
+        dmTriggerEnabled: (automationData.dmTriggerEnabled ?? existing.dmTriggerEnabled)
+          || (automationData.liveCommentTriggerEnabled ?? existing.liveCommentTriggerEnabled),
         storyReplyTriggerEnabled: automationData.storyReplyTriggerEnabled,
         storyMentionTriggerEnabled: automationData.storyMentionTriggerEnabled,
       }
@@ -726,6 +754,9 @@ export async function PATCH(request: NextRequest) {
         message: step.message.trim(),
         delayMinutes: Math.max(0, Math.min(1440, step.delayMinutes ?? 0)),
         condition: step.condition ?? "ALWAYS",
+        messageB: step.messageB,
+        delayMinutesB: step.delayMinutesB,
+        conditionB: step.conditionB,
       }))
       .filter((step) => step.message)
       .map((step, index) => ({ ...step, order: index + 1 }));
@@ -817,7 +848,7 @@ export async function DELETE(request: NextRequest) {
     );
   }
 
-  if (!canManageWorkspace(context.role)) {
+  if (!canEditCampaigns(context.role)) {
     return NextResponse.json(
       { success: false, error: "Only owners and admins can delete campaigns" },
       { status: 403 }

@@ -23,11 +23,13 @@ interface Campaign {
   keywords: string[];
   matchAnyWord: boolean;
   dmTriggerEnabled: boolean;
+  liveCommentTriggerEnabled: boolean;
   storyReplyTriggerEnabled: boolean;
   storyMentionTriggerEnabled: boolean;
   dmMessage: string;
   openingDmEnabled: boolean;
   openingDmMessage: string | null;
+  openingDmVariantB?: string | null;
   openingDmButtonLabel: string | null;
   linkButtonLabel: string | null;
   requireFollow: boolean;
@@ -73,6 +75,9 @@ export default function CampaignDetailPage() {
   const [tab, setTab] = useState<Tab>("insights");
   const [previewTab, setPreviewTab] = useState<PreviewTab>("dm");
   const [busy, setBusy] = useState(false);
+  const [experiment, setExperiment] = useState<Array<{
+    variant: string; sent: number; read: number; taps: number; tapRate: number | null; bonuses: number; followUps: number;
+  }> | null>(null);
 
   useEffect(() => {
     fetch("/api/automations", { cache: "no-store" })
@@ -114,6 +119,16 @@ export default function CampaignDetailPage() {
         .catch(() => setPostThumb(null));
     }
   }, [campaign]);
+
+  useEffect(() => {
+    if (!campaign?.openingDmVariantB) return;
+    const controller = new AbortController();
+    fetch("/api/automations?experimento=" + encodeURIComponent(id), { signal: controller.signal })
+      .then((response) => response.ok ? response.json() : null)
+      .then((payload) => setExperiment(payload?.data ?? null))
+      .catch(() => {});
+    return () => controller.abort();
+  }, [campaign?.openingDmVariantB, id]);
 
   async function toggleActive() {
     if (!campaign) return;
@@ -255,6 +270,10 @@ export default function CampaignDetailPage() {
 
         <Summary title="E o comentário tiver">
           <FieldBox>{matchText}</FieldBox>
+          {campaign.liveCommentTriggerEnabled && (
+                <p className="text-sm text-muted">Live · comentários respondidos no Direct</p>
+              )}
+
           {campaign.dmTriggerEnabled && (
             <p className="text-xs text-muted">
               Responde também quando mandarem{" "}
@@ -383,6 +402,24 @@ export default function CampaignDetailPage() {
             </button>
           </div>
         </div>
+      {tab === "insights" && experiment && (
+        <section className="panel rounded-xl p-4">
+          <h2 className="font-semibold">Teste A/B do funil</h2>
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full min-w-[24rem] text-left text-sm">
+              <thead><tr><th>Variação</th><th>Enviadas</th><th>Lidas</th><th>Toques no botão</th><th>Taxa de toque</th><th>Bônus</th><th>Retornos</th></tr></thead>
+              <tbody>{experiment.map((variant) => (
+                <tr key={variant.variant} className="border-t border-border">
+                  <td className="py-2">{variant.variant}</td><td>{variant.sent}</td><td>{variant.read}</td>
+                  <td>{variant.taps}</td><td>{variant.tapRate === null ? "—" : variant.tapRate.toFixed(1) + "%"}</td>
+                  <td>{variant.bonuses}</td><td>{variant.followUps}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
 
         {tab === "insights" && (
           <div className="space-y-4">

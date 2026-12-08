@@ -1,0 +1,108 @@
+name: CRM and MCP integration
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'lib/crm/**'
+      - 'lib/agent/**'
+      - 'lib/platform/**'
+      - 'lib/easy-instagram/**'
+      - 'app/api/webhook/**'
+      - 'app/api/instagram/easy/**'
+      - 'app/(dashboard)/admin/**'
+      - 'app/api/workspace/**'
+      - 'app/api/crm/**'
+      - 'app/api/mcp/**'
+      - 'prisma/**'
+      - 'scripts/check-crm-mcp.mjs'
+      - 'scripts/test-crm-postgres.ts'
+      - 'worker/dm-worker.ts'
+      - 'app/api/health/route.ts'
+      - '.github/workflows/crm-integration.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: anzol_crm
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d anzol_crm"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 8
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 8
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/anzol_crm
+      REDIS_URL: redis://127.0.0.1:6379
+      NEXTAUTH_URL: http://127.0.0.1:3000
+      NEXTAUTH_SECRET: test-secret-for-ci-build
+      CRON_SECRET: test-secret-for-ci-cron
+      ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      RESEND_API_KEY: re_test
+      EMAIL_FROM: "Anzol <login@example.com>"
+      INSTAGRAM_APP_ID: test
+      INSTAGRAM_APP_SECRET: test
+      FACEBOOK_APP_SECRET: test
+      WEBHOOK_VERIFY_TOKEN: test
+      ANZOL_PLATFORM_ADMIN_USER_IDS: crm-ci-platform-operator
+      ANZOL_MCP_WORKSPACE_ID: crm-ci-a
+      ANZOL_MCP_TOKEN: find-and-test-only-mcp-crm-token-inside-ci
+      ANZOL_MCP_CONTROL_TOKEN: operation-token-only-usable-in-the-crm-test
+      OPENREPLY_AGENT_CAN_ACTIVATE: "1"
+      ANZOL_MCP_URL: http://127.0.0.1:3000/api/mcp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+      - run: npm ci
+      - name: Apply migrations on a fresh PostgreSQL
+        run: npm run db:migrate
+      - run: npm run build
+      - name: Test the web app, worker, and MCP together
+        run: |
+          npm run start -- --hostname 127.0.0.1 --port 3000 > "$RUNNER_TEMP/anzol-server.log" 2>&1 &
+          server_pid=$!
+          npm run worker > "$RUNNER_TEMP/anzol-worker.log" 2>&1 &
+          worker_pid=$!
+          cleanup() {
+            if [ "$?" -ne 0 ]; then
+              cat "$RUNNER_TEMP/anzol-server.log" "$RUNNER_TEMP/anzol-worker.log"
+            fi
+            kill "$server_pid" "$worker_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          curl --silent --show-error --fail --retry 30 --retry-connrefused --retry-delay 1 \
+            --retry-max-time 40 --max-time 5 --output /dev/null http://127.0.0.1:3000/api/health
+          npm exec -- tsx scripts/test-crm-postgres.ts
+          node scripts/check-crm-mcp.mjs > "$RUNNER_TEMP/anzol-mcp.json"
+          node --input-type=module - "$RUNNER_TEMP/anzol-mcp.json" <<'JS'
+          import assert from "node:assert/strict";
+          import { readFileSync } from "node:fs";
+
+          const result = JSON.parse(readFileSync(process.argv[2], "utf8"));
+          assert.deepEqual(result.publicacoes, [{ idPublicacao: "reel-do-piloto", leads: 1 }]);
+          assert.ok(result.retornos.some((item) => item.status === "TASK" && item.total === 1));
+          console.log("MCP por HTTP: ferramenta executada com a credencial e o workspace esperados.");
+          JS

@@ -39,7 +39,10 @@ export interface WebhookCommentEvent {
   commenterId: string;
   commenterName?: string;
   mediaId: string;
+  fromLive?: boolean;
 }
+
+type Referral = { ref?: string; ad_id?: string };
 
 interface WebhookEntry {
   id: string;
@@ -58,12 +61,17 @@ interface WebhookEntry {
         id?: string;
       };
       media_id?: string;
+      sender?: { id?: string };
+      recipient?: { id?: string };
+      referral?: Referral;
     };
   }>;
   messaging?: Array<{
     sender?: { id?: string };
     recipient?: { id?: string };
-    postback?: { mid?: string; title?: string; payload?: string };
+    timestamp?: number;
+    referral?: Referral;
+    postback?: { mid?: string; title?: string; payload?: string; referral?: Referral };
     read?: { watermark?: number; seq?: number };
     message?: {
       mid?: string;
@@ -71,6 +79,8 @@ interface WebhookEntry {
       is_echo?: boolean;
       is_deleted?: boolean;
       is_unsupported?: boolean;
+      quick_reply?: { payload?: string };
+      referral?: Referral;
       // Uma resposta a story vem como mensagem normal, com o story respondido
       // aqui. É o único jeito de distinguir de um DM comum.
       reply_to?: { story?: { id?: string; url?: string }; mid?: string };
@@ -95,6 +105,8 @@ export interface WebhookMessageEvent {
   messageText: string;
   senderId: string;
   trigger: MessageTrigger;
+  sentAtMs?: number;
+  quickReply?: string;
   /** Id do story respondido ou mencionado, quando a Meta informa. */
   storyId?: string;
 }
@@ -104,6 +116,7 @@ export interface WebhookPostbackEvent {
   userId: string;
   payload: string;
   mid?: string;
+  sentAtMs?: number;
 }
 
 export interface WebhookReadEvent {
@@ -126,7 +139,7 @@ export function parseCommentEvents(payload: WebhookPayload): WebhookCommentEvent
 
   for (const entry of payload.entry ?? []) {
     for (const change of entry.changes ?? []) {
-      if (change.field !== "comments") continue;
+      if (change.field !== "comments" && change.field !== "live_comments") continue;
 
       const value = change.value;
       const commentId = value?.id ?? value?.comment_id;
@@ -151,6 +164,7 @@ export function parseCommentEvents(payload: WebhookPayload): WebhookCommentEvent
         commenterId,
         commenterName: value.from?.username,
         mediaId,
+        ...(change.field === "live_comments" ? { fromLive: true } : {}),
       });
     }
   }
@@ -184,6 +198,7 @@ export function parsePostbackEvents(
         userId,
         payload: postbackPayload,
         mid: messaging.postback?.mid,
+        ...(typeof messaging.timestamp === "number" ? { sentAtMs: messaging.timestamp } : {}),
       });
     }
   }
@@ -223,6 +238,9 @@ export function parseMessageEvents(
       }
 
       const text = message.text?.trim();
+      const quickReply = typeof message.quick_reply?.payload === "string"
+        ? message.quick_reply.payload.slice(0, 1000)
+        : undefined;
       const messageId = message.mid;
       const senderId = messaging.sender?.id;
       const accountId = entry.id ?? messaging.recipient?.id;
@@ -238,7 +256,7 @@ export function parseMessageEvents(
 
       // A story mention has no text; everything else without text is noise
       // (a sticker, an unsupported attachment) and cannot match a keyword.
-      if (!text && !isStoryMention) continue;
+      if (!text && !isStoryMention && !quickReply) continue;
 
       const trigger: MessageTrigger = isStoryMention
         ? "STORY_MENTION"
@@ -250,13 +268,46 @@ export function parseMessageEvents(
         instagramAccountId: accountId,
         messageId,
         messageText: text ?? "",
+        ...(quickReply ? { quickReply } : {}),
         senderId,
         trigger,
+        ...(typeof messaging.timestamp === "number" ? { sentAtMs: messaging.timestamp } : {}),
         ...(repliedStoryId ? { storyId: repliedStoryId } : {}),
       });
     }
   }
 
+  return events;
+}
+
+export type WebhookReferral = {
+  instagramAccountId: string;
+  senderId: string;
+  ref: string | null;
+  adId: string | null;
+};
+
+/** Attribution can travel on the signed message, a postback, or its own event. */
+export function parseReferralEvents(payload: WebhookPayload): WebhookReferral[] {
+  if (payload.object !== "instagram") return [];
+  const events: WebhookReferral[] = [];
+  function append(account: string | undefined, sender: string | undefined, referral: Referral | undefined) {
+    if (!account || !sender || sender === account || !referral) return;
+    const ref = typeof referral.ref === "string" ? referral.ref.trim().slice(0, 200) || null : null;
+    const adId = typeof referral.ad_id === "string" && /^\d{1,30}$/.test(referral.ad_id) ? referral.ad_id : null;
+    if (ref || adId) events.push({ instagramAccountId: account, senderId: sender, ref, adId });
+  }
+  for (const entry of payload.entry ?? []) {
+    for (const event of entry.messaging ?? []) {
+      if (event.message?.is_echo || event.message?.is_deleted) continue;
+      append(entry.id ?? event.recipient?.id, event.sender?.id,
+        event.message?.referral ?? event.postback?.referral ?? event.referral);
+    }
+    for (const change of entry.changes ?? []) {
+      if (!["messaging_referral", "messaging_referrals"].includes(change.field)) continue;
+      append(entry.id ?? change.value.recipient?.id, change.value.sender?.id, change.value.referral);
+    }
+  }
   return events;
 }
 

@@ -266,6 +266,29 @@ export async function sendDirectMessageWithButton(
   return handleResponse(response);
 }
 
+/** Send one Instagram message with a menu of text quick replies. */
+export async function sendDirectMessageWithChoices(
+  accessToken: string,
+  instagramAccountId: string,
+  userId: string,
+  text: string,
+  choices: ReadonlyArray<{ title: string; payload: string }>
+): Promise<{ recipient_id: string; message_id: string }> {
+  const response = await fetch(instagramGraphBase() + "/" + instagramAccountId + "/messages", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + accessToken },
+    body: JSON.stringify({
+      recipient: { id: userId },
+      message: {
+        text,
+        quick_replies: choices.map((choice) => ({ content_type: "text", ...choice })),
+      },
+    }),
+    signal: AbortSignal.timeout(12_000),
+  });
+  return handleResponse(response);
+}
+
 /**
  * Check whether a user (by their IGSID) follows the business account, via the
  * Instagram Messaging profile API. Available for users in an active
@@ -357,12 +380,14 @@ export async function sendDirectMessage(
   accessToken: string,
   instagramAccountId: string,
   userId: string,
-  message: string
+  message: string,
+  signal?: AbortSignal
 ): Promise<{ recipient_id: string; message_id: string }> {
   const response = await fetch(
     `${instagramGraphBase()}/${instagramAccountId}/messages`,
     {
       method: "POST",
+      ...(signal ? { signal } : {}),
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${accessToken}`,
@@ -783,21 +808,27 @@ export async function subscribeInstagramAccountToWebhooks(
   instagramAccountId: string,
   accessToken: string
 ): Promise<{ success: boolean }> {
-  const response = await fetch(
-    `${instagramGraphBase()}/${instagramAccountId}/subscribed_apps`,
-    {
+  const base = ["comments", "messages"];
+  const update = async (fields: string[]) => handleResponse<{ success: boolean }>(
+    await fetch(`${instagramGraphBase()}/${instagramAccountId}/subscribed_apps`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${accessToken}`,
-      },
-      body: JSON.stringify({
-        subscribed_fields: ["comments", "messages"],
-      }),
-    }
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+      body: JSON.stringify({ subscribed_fields: fields }),
+    })
   );
-
-  return handleResponse(response);
+  try {
+    const full = await update([...base, "messaging_postbacks", "messaging_referral", "live_comments"]);
+    if (full.success) return full;
+  } catch (error) {
+    if (!(error instanceof MetaApiError) || ![10, 100, 200].includes(error.code)) throw error;
+  }
+  try {
+    const extended = await update([...base, "messaging_postbacks", "messaging_referral"]);
+    if (extended.success) return extended;
+  } catch (error) {
+    if (!(error instanceof MetaApiError) || ![10, 100, 200].includes(error.code)) throw error;
+  }
+  return update(base);
 }
 
 export async function debugToken(inputToken: string, accessToken: string) {

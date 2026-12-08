@@ -73,13 +73,20 @@ describe("agency workspace helpers", () => {
 
     await getWorkspaceInstagramAccount("workspace_123", "account_1");
     expect(mockPrisma.instagramAccount.findFirst).toHaveBeenCalledWith({
-      where: { id: "account_1", workspaceId: "workspace_123" },
+      where: { id: "account_1", workspaceId: "workspace_123", accessToken: { not: "" } },
     });
 
     await getWorkspaceInstagramAccount("workspace_123", "all");
     expect(mockPrisma.instagramAccount.findFirst).toHaveBeenLastCalledWith({
-      where: { workspaceId: "workspace_123" },
+      where: { workspaceId: "workspace_123", accessToken: { not: "" } },
       orderBy: { connectedAt: "desc" },
+    });
+  });
+
+  it("includes managed Instagram accounts only for the local inbox", async () => {
+    await getWorkspaceInstagramAccount("workspace_123", "easy-profile", true);
+    expect(mockPrisma.instagramAccount.findFirst).toHaveBeenLastCalledWith({
+      where: { id: "easy-profile", workspaceId: "workspace_123" },
     });
   });
 

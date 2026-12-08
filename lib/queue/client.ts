@@ -6,6 +6,7 @@
 
 import { Queue } from "bullmq";
 import Redis from "ioredis";
+import type { CampaignVariant } from "@/lib/funnels/opening-experiment";
 import type { MessageTrigger } from "@/lib/meta/webhook";
 
 let connection: Redis | null = null;
@@ -30,6 +31,7 @@ export interface ProcessCommentJob {
   commenterId: string;
   commenterName?: string;
   mediaId: string;
+  fromLive?: boolean;
   requeueAttempt?: number;
   // Which path enqueued this comment. Recorded in the shared ProcessedComment
   // dedup store so the reconciler can tell webhook- from polling-caught comments.
@@ -42,6 +44,7 @@ export interface ProcessPostbackJob {
   userId: string;
   payload: string;
   mid?: string;
+  sentAtMs?: number;
   fallback?: boolean;
 }
 
@@ -58,8 +61,13 @@ export interface ProcessFollowUpJob {
   automationId: string;
   commenterName?: string | null;
   stepOrder?: number;
-  /** ISO de quando o link saiu; base da janela de 24h e do "parar se responder". */
+  /** Id da versão do passo agendado. Jobs legados só tinham a ordem. */
+  stepId?: string;
+  /** ISO de quando o bônus saiu, usado para identificar respostas posteriores. */
   chainStartedAt?: string | null;
+  /** ISO de um toque elegível recebido pelo webhook, quando houve botão. */
+  interactionAt?: string | null;
+  experiment?: CampaignVariant;
 }
 
 // An inbound message from a user — a plain DM, a reply to one of the account's
@@ -73,6 +81,8 @@ export interface ProcessMessageJob {
   senderId: string;
   trigger?: MessageTrigger;
   storyId?: string;
+  sentAtMs?: number;
+  quickReply?: string;
 }
 
 // One person inside one Envio ativo. Deliberately one job per recipient rather
@@ -113,11 +123,13 @@ export const BROADCAST_SPACING_MS = (() => {
   return Number.isFinite(configured) ? Math.max(200, configured) : 1500;
 })();
 
+export const DM_QUEUE_NAME = "dm-processing";
+
 let dmQueue: Queue<DmQueueJob> | null = null;
 
 export function getDMQueue(): Queue<DmQueueJob> {
   if (!dmQueue) {
-    dmQueue = new Queue<DmQueueJob>("dm-processing", {
+    dmQueue = new Queue<DmQueueJob>(DM_QUEUE_NAME, {
       connection: getRedisConnection(),
       defaultJobOptions: {
         removeOnComplete: { count: 1000 }, // Keep last 1000 completed jobs

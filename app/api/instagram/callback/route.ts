@@ -83,31 +83,19 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    await prisma.instagramAccount.upsert({
-      where: { instagramId },
-      create: {
-        workspaceId: state.workspaceId,
-        instagramId,
-        username: userInfo.username,
-        name: userInfo.name,
-        accessToken: encryptedToken,
-        tokenExpiresAt,
-        webhookSubscribed,
-      },
-      update: {
-        workspaceId: state.workspaceId,
-        username: userInfo.username,
-        name: userInfo.name,
-        accessToken: encryptedToken,
-        tokenExpiresAt,
-        webhookSubscribed,
-        // Reconectou: a conta voltou a funcionar, então o aviso de token morto
-        // sai da tela. Deixá-lo aceso depois de um token novo entrar seria o app
-        // mentindo sobre o próprio estado.
-        tokenInvalidAt: null,
-        tokenInvalidReason: null,
-      },
+    const data = {
+      username: userInfo.username, name: userInfo.name, accessToken: encryptedToken,
+      tokenExpiresAt, webhookSubscribed, tokenInvalidAt: null, tokenInvalidReason: null,
+    };
+    await prisma.instagramAccount.createMany({
+      data: [{ ...data, workspaceId: state.workspaceId, instagramId }],
+      skipDuplicates: true,
     });
+    const updated = await prisma.instagramAccount.updateMany({
+      where: { instagramId, workspaceId: state.workspaceId, accessToken: { not: "" } },
+      data,
+    });
+    if (!updated.count) return NextResponse.redirect(baseUrl + "/settings?instagram=already_connected");
 
     // Volta para Configurações, não para o Início: é onde a lista de contas
     // conectadas vive, e onde a pessoa vai olhar pra conferir que funcionou.

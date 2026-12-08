@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const {
   mockPrisma,
   mockSendPrivateReply,
+  mockSendCommentReply,
   mockSendPrivateReplyWithLinkButton,
   mockSendPrivateReplyWithButton,
   mockGetUserFollowStatus,
@@ -27,6 +28,7 @@ const {
       upsert: vi.fn(),
       update: vi.fn(),
       create: vi.fn(),
+      createMany: vi.fn(),
     },
     instagramAccount: {
       findUnique: vi.fn(),
@@ -53,6 +55,7 @@ const {
     },
   },
   mockSendPrivateReply: vi.fn(),
+  mockSendCommentReply: vi.fn(),
   mockSendPrivateReplyWithLinkButton: vi.fn(),
   mockSendPrivateReplyWithButton: vi.fn(),
   mockGetUserFollowStatus: vi.fn(),
@@ -79,7 +82,7 @@ vi.mock("@/lib/meta/client", () => ({
   sendDirectMessageWithButton: mockSendDirectMessageWithButton,
   sendDirectMessage: mockSendDirectMessage,
   sendDirectMessageWithLinkButton: mockSendDirectMessageWithLinkButton,
-  sendCommentReply: vi.fn(),
+  sendCommentReply: mockSendCommentReply,
   MetaApiError: class MetaApiError extends Error {
     code: number;
     constructor(
@@ -229,7 +232,7 @@ function createMockPostbackJob(
 ) {
   return {
     name: "process-postback",
-    data,
+    data: { sentAtMs: Date.now(), ...data },
     id: "postback_job_001",
     attemptsMade: 0,
   };
@@ -242,6 +245,7 @@ beforeEach(() => {
   mockPrisma.automation.findFirst.mockResolvedValue(null);
   mockPrisma.dmLog.findUnique.mockResolvedValue(null);
   mockPrisma.dmLog.create.mockResolvedValue({});
+  mockPrisma.dmLog.createMany.mockResolvedValue({ count: 1 });
   // Two different lookups share findFirst: the cross-campaign private-reply
   // check (keyed on status SENT) and the postback's name lookup. Only the
   // latter should resolve by default, or every comment would look like a
@@ -599,6 +603,23 @@ describe("DM Worker — Full Pipeline", () => {
     );
   });
 
+  it("keeps a gated bonus out of the public reply", async () => {
+    mockGetUserFollowStatus.mockResolvedValue(false);
+    mockPrisma.automation.findMany.mockResolvedValue([{
+      ...mockAutomation,
+      requireFollow: true,
+      publicReplyEnabled: true,
+      publicReplyMessages: ["Te chamei no Direct. {link}"],
+    }]);
+
+    await getProcessor()(createMockJob());
+
+    expect(mockSendCommentReply).toHaveBeenCalledWith(
+      "decrypted_token", expect.any(String), expect.stringMatching(/^Te chamei no Direct\.\s*$/)
+    );
+    expect(mockSendPrivateReplyWithButton).toHaveBeenCalled();
+  });
+
   it("should send a follow-gate prompt when a non-follower comments", async () => {
     mockGetUserFollowStatus.mockResolvedValue(false); // not following yet
     mockPrisma.automation.findMany.mockResolvedValue([
@@ -705,6 +726,9 @@ describe("DM Worker — Full Pipeline", () => {
   });
 
   it("should deliver the next DM from a read fallback when no button tap has sent it yet", async () => {
+    mockPrisma.contact.findUnique.mockResolvedValue({
+      id: "contact_1", optedOut: false, lastInboundMessageAt: new Date(),
+    });
     mockPrisma.automation.findMany.mockResolvedValue([]);
     mockPrisma.automation.findFirst.mockResolvedValue({
       ...mockAutomation,
@@ -738,6 +762,9 @@ describe("DM Worker — Full Pipeline", () => {
   });
 
   it("should not deliver a read fallback when the button tap already sent the reveal", async () => {
+    mockPrisma.contact.findUnique.mockResolvedValue({
+      id: "contact_1", optedOut: false, lastInboundMessageAt: new Date(),
+    });
     mockPrisma.automation.findMany.mockResolvedValue([]);
     mockPrisma.automation.findFirst.mockResolvedValue({
       ...mockAutomation,
@@ -763,6 +790,9 @@ describe("DM Worker — Full Pipeline", () => {
   });
 
   it("should not let a read fallback bypass the follow gate", async () => {
+    mockPrisma.contact.findUnique.mockResolvedValue({
+      id: "contact_1", optedOut: false, lastInboundMessageAt: new Date(),
+    });
     mockPrisma.automation.findMany.mockResolvedValue([]);
     mockPrisma.automation.findFirst.mockResolvedValue({
       ...mockAutomation,
@@ -788,6 +818,9 @@ describe("DM Worker — Full Pipeline", () => {
   });
 
   it("should deliver a follow-gated read fallback once the user follows", async () => {
+    mockPrisma.contact.findUnique.mockResolvedValue({
+      id: "contact_1", optedOut: false, lastInboundMessageAt: new Date(),
+    });
     mockPrisma.automation.findMany.mockResolvedValue([]);
     mockPrisma.automation.findFirst.mockResolvedValue({
       ...mockAutomation,
@@ -814,7 +847,7 @@ describe("DM Worker — Full Pipeline", () => {
     );
   });
 
-  it("should not log a failure when a read fallback hits a closed messaging window", async () => {
+  it("does not try a read-only fallback without a verified window", async () => {
     mockPrisma.automation.findMany.mockResolvedValue([]);
     mockPrisma.automation.findFirst.mockResolvedValue({
       ...mockAutomation,
@@ -825,8 +858,7 @@ describe("DM Worker — Full Pipeline", () => {
     );
 
     const processor = getProcessor();
-    // The window cannot reopen on its own, so this must not throw (no retries)
-    // and must not leave a FAILED row the user can do nothing about.
+    // A read receipt cannot open a messaging session.
     await expect(
       processor(
         createMockPostbackJob({
@@ -839,7 +871,24 @@ describe("DM Worker — Full Pipeline", () => {
     ).resolves.toBeUndefined();
 
     expect(mockPrisma.dmLog.upsert).not.toHaveBeenCalled();
-    expect(mockReleaseWorkspaceDMReservation).toHaveBeenCalled();
+    expect(mockSendDirectMessage).not.toHaveBeenCalled();
+    expect(mockReserveWorkspaceDMSend).not.toHaveBeenCalled();
+  });
+
+  it("keeps the bonus pending when a button tap cannot verify the follow", async () => {
+    mockPrisma.automation.findFirst.mockResolvedValue({ ...mockAutomation, requireFollow: true });
+    mockGetUserFollowStatus.mockResolvedValue(null);
+
+    await getProcessor()(createMockPostbackJob());
+
+    expect(mockGetUserFollowStatus).toHaveBeenCalled();
+    expect(mockSendDirectMessageWithButton).toHaveBeenCalledWith(
+      "decrypted_token", "ig_456", "commenter_999",
+      expect.stringContaining("ainda está verificando"), expect.any(String), "followcheck:auto_789"
+    );
+    expect(mockSendDirectMessage).not.toHaveBeenCalled();
+    expect(mockSendDirectMessageWithLinkButton).not.toHaveBeenCalled();
+    expect(mockQueueAdd).not.toHaveBeenCalled();
   });
 
   it("should still log a failure for a real button tap that fails", async () => {
@@ -870,6 +919,12 @@ describe("DM Worker — Full Pipeline", () => {
 });
 
 describe("DM Worker — message sequence after the link", () => {
+  beforeEach(() => {
+    mockPrisma.contact.findUnique.mockResolvedValue({
+      id: "contact_1", optedOut: false, lastInboundMessageAt: new Date(Date.now() - 60_000),
+    });
+  });
+
   function createMockStepJob(data: Record<string, unknown> = {}) {
     return {
       name: "process-followup",
@@ -893,7 +948,7 @@ describe("DM Worker — message sequence after the link", () => {
     return {
       ...mockAutomation,
       steps: step
-        ? [{ ...step, delayMinutes: step.delayMinutes ?? 0 }]
+        ? [{ id: "step_1", condition: "ALWAYS", ...step, delayMinutes: step.delayMinutes ?? 0 }]
         : [],
     };
   }
@@ -901,6 +956,7 @@ describe("DM Worker — message sequence after the link", () => {
   it("should start the sequence once the link is delivered", async () => {
     mockPrisma.automation.findFirst.mockResolvedValue(mockAutomation);
     mockPrisma.automationStep.findFirst.mockResolvedValue({
+      id: "step_1",
       order: 1,
       delayMinutes: 10,
     });
@@ -913,7 +969,7 @@ describe("DM Worker — message sequence after the link", () => {
       expect.objectContaining({ automationId: "auto_789", stepOrder: 1 }),
       expect.objectContaining({
         delay: 10 * 60_000,
-        jobId: "step_auto_789_commenter_999_1",
+        jobId: "step_auto_789_commenter_999_step_1",
       })
     );
   });
@@ -945,6 +1001,18 @@ describe("DM Worker — message sequence after the link", () => {
     );
   });
 
+  it("does not send a scheduled step twice after it has been claimed", async () => {
+    mockPrisma.automation.findFirst.mockResolvedValue(
+      automationWithStep({ order: 1, message: "Conseguiu acessar?" })
+    );
+    mockPrisma.dmLog.createMany.mockResolvedValue({ count: 0 });
+
+    await getProcessor()(createMockStepJob());
+
+    expect(mockSendDirectMessage).not.toHaveBeenCalled();
+    expect(mockReserveWorkspaceDMSend).not.toHaveBeenCalled();
+  });
+
   it("should send nothing and stop the chain for a contact who opted out", async () => {
     mockPrisma.automation.findFirst.mockResolvedValue(
       automationWithStep({ order: 1, message: "e aí, funcionou?" })
@@ -974,6 +1042,7 @@ describe("DM Worker — message sequence after the link", () => {
     const processor = getProcessor();
     await processor(createMockStepJob());
 
+    expect(mockSendDirectMessage).toHaveBeenCalled();
     expect(mockQueueAdd).not.toHaveBeenCalled();
   });
 
@@ -1012,8 +1081,11 @@ describe("DM Worker — message sequence after the link", () => {
     const processor = getProcessor();
     await processor(createMockPostbackJob());
 
-    expect(mockPrisma.contact.update).toHaveBeenCalledWith({
-      where: { id: "contact_1" },
+    expect(mockPrisma.contact.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: "contact_1",
+        OR: [{ lastInboundAt: null }, { lastInboundAt: { lt: expect.any(Date) } }],
+      },
       data: { lastInboundAt: expect.any(Date) },
     });
   });
@@ -1035,9 +1107,9 @@ describe("DM Worker — message sequence after the link", () => {
   it("should skip a 'not clicked' reminder for someone who clicked, and keep the chain", async () => {
     mockPrisma.automation.findFirst.mockResolvedValue({
       ...automationWithStep({ order: 1, message: "vi que você não abriu" }),
-      steps: [{ order: 1, message: "vi que você não abriu", delayMinutes: 0, condition: "NOT_CLICKED" }],
+      steps: [{ id: "step_1", order: 1, message: "vi que você não abriu", delayMinutes: 0, condition: "NOT_CLICKED" }],
     });
-    mockPrisma.contact.findUnique.mockResolvedValue({ id: "contact_1", optedOut: false, lastInboundAt: new Date() });
+    mockPrisma.contact.findUnique.mockResolvedValue({ id: "contact_1", optedOut: false, lastInboundMessageAt: new Date() });
     mockPrisma.linkClick.count.mockResolvedValue(1);
     mockPrisma.automationStep.findFirst.mockResolvedValue({ order: 2, delayMinutes: 0 });
 
@@ -1055,15 +1127,15 @@ describe("DM Worker — message sequence after the link", () => {
   it("should send the 'not clicked' reminder to someone who did not click", async () => {
     mockPrisma.automation.findFirst.mockResolvedValue({
       ...mockAutomation,
-      steps: [{ order: 1, message: "vi que você não abriu", delayMinutes: 0, condition: "NOT_CLICKED" }],
+      steps: [{ id: "step_1", order: 1, message: "vi que você não abriu", delayMinutes: 0, condition: "NOT_CLICKED" }],
     });
-    mockPrisma.contact.findUnique.mockResolvedValue({ id: "contact_1", optedOut: false, lastInboundAt: new Date() });
+    mockPrisma.contact.findUnique.mockResolvedValue({ id: "contact_1", optedOut: false, lastInboundMessageAt: new Date() });
 
     const processor = getProcessor();
     await processor(createMockStepJob({ chainStartedAt: new Date().toISOString() }));
 
     expect(mockPrisma.linkClick.count).toHaveBeenCalledWith({
-      where: { automationId: "auto_789", contactId: "contact_1" },
+      where: { automationId: "auto_789", contactId: "contact_1", createdAt: { gte: expect.any(Date) } },
     });
     expect(mockSendDirectMessage).toHaveBeenCalledWith(
       "decrypted_token",
@@ -1079,7 +1151,7 @@ describe("DM Worker — message sequence after the link", () => {
       ...automationWithStep({ order: 1, message: "e aí?" }),
       stopOnReply: true,
     });
-    mockPrisma.contact.findUnique.mockResolvedValue({ id: "contact_1", optedOut: false, lastInboundAt: new Date() });
+    mockPrisma.contact.findUnique.mockResolvedValue({ id: "contact_1", optedOut: false, lastInboundMessageAt: new Date() });
 
     const processor = getProcessor();
     await processor(createMockStepJob({ chainStartedAt: started.toISOString() }));
@@ -1093,7 +1165,7 @@ describe("DM Worker — message sequence after the link", () => {
     mockPrisma.automation.findFirst.mockResolvedValue(
       automationWithStep({ order: 1, message: "e aí?" })
     );
-    mockPrisma.contact.findUnique.mockResolvedValue({ id: "contact_1", optedOut: false, lastInboundAt: old });
+    mockPrisma.contact.findUnique.mockResolvedValue({ id: "contact_1", optedOut: false, lastInboundMessageAt: old });
 
     const processor = getProcessor();
     await processor(createMockStepJob({ chainStartedAt: old.toISOString() }));

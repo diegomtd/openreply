@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { InstagramAccount } from "@/app/generated/prisma/client";
 import { prisma } from "@/lib/db/client";
 import { windowState } from "@/lib/broadcast/window";
+import { crmWindow } from "@/lib/crm/policy";
 import {
   getAllUserMedia,
   getBusinessDiscovery,
@@ -28,7 +29,13 @@ import {
   type InstagramMedia,
 } from "@/lib/meta/client";
 import { decryptToken } from "@/lib/meta/oauth";
-import { createAutomation, listAutomations, setAutomationActive } from "@/lib/agent/automations";
+import {
+  createAutomation,
+  getAutomationFunnel,
+  listAutomations,
+  setAutomationActive,
+  updateAutomationFunnel,
+} from "@/lib/agent/automations";
 import { matchKeywords } from "@/lib/utils/keyword-matcher";
 
 /**
@@ -47,6 +54,8 @@ export type AgentRequest = {
   path: string[];
   query: URLSearchParams;
   body: unknown;
+  workspaceId?: string;
+  useVerifiedWindow?: boolean;
 };
 
 export type AgentResponse = { status: number; body: unknown };
@@ -102,17 +111,17 @@ function accountSummary(a: InstagramAccount) {
   };
 }
 
-function workspaceFilter() {
-  const workspaceId = process.env.OPENREPLY_AGENT_WORKSPACE_ID;
+function workspaceFilter(authorizedWorkspaceId?: string) {
+  const workspaceId = authorizedWorkspaceId ?? process.env.OPENREPLY_AGENT_WORKSPACE_ID;
   return workspaceId ? { workspaceId } : {};
 }
 
 /** Aceita o id interno, o id do Instagram ou o @ da conta. */
-async function findAccount(ref: string) {
+async function findAccount(ref: string, workspaceId: string | undefined) {
   const handle = ref.replace(/^@/, "");
   return prisma.instagramAccount.findFirst({
     where: {
-      ...workspaceFilter(),
+      ...workspaceFilter(workspaceId),
       OR: [
         { id: ref },
         { instagramId: ref },
@@ -271,14 +280,23 @@ async function listRecentComments(account: InstagramAccount, token: string, quer
   });
 }
 
-async function listConversations(account: InstagramAccount, token: string) {
+function conversationWindow(
+  contact: { lastInboundAt: Date | null; lastInboundMessageAt: Date | null } | null | undefined,
+  useVerifiedWindow: boolean
+) {
+  return useVerifiedWindow
+    ? crmWindow(contact?.lastInboundMessageAt ?? null, new Date())
+    : windowState(contact?.lastInboundAt);
+}
+
+async function listConversations(account: InstagramAccount, token: string, useVerifiedWindow: boolean) {
   const raw = await getConversations(token, account.instagramId);
   const igsids = raw
     .map((c) => c.participants?.data?.find((p) => p.id !== account.instagramId)?.id)
     .filter((id): id is string => Boolean(id));
   const contacts = await prisma.contact.findMany({
     where: { instagramAccountId: account.id, igsid: { in: igsids } },
-    select: { igsid: true, lastInboundAt: true, optedOut: true, tags: true },
+    select: { igsid: true, lastInboundAt: true, lastInboundMessageAt: true, optedOut: true, tags: true },
   });
   const byIgsid = new Map(contacts.map((c) => [c.igsid, c]));
 
@@ -288,7 +306,7 @@ async function listConversations(account: InstagramAccount, token: string) {
       const other = c.participants?.data?.find((p) => p.id !== account.instagramId) ?? null;
       const contact = other ? byIgsid.get(other.id) : undefined;
       const last = c.messages?.data?.[0] ?? null;
-      const win = windowState(contact?.lastInboundAt);
+      const win = conversationWindow(contact, useVerifiedWindow);
       return {
         id: c.id,
         contact: other ? { id: other.id, username: other.username ?? null } : null,
@@ -325,7 +343,7 @@ async function getThread(account: InstagramAccount, token: string, conversationI
   });
 }
 
-async function sendDm(account: InstagramAccount, token: string, body: unknown) {
+async function sendDm(account: InstagramAccount, body: unknown, useVerifiedWindow: boolean) {
   const parsed = dmBody.safeParse(body);
   if (!parsed.success) return fail(400, "Body must be { recipientId, text }.");
   const { recipientId, text } = parsed.data;
@@ -334,10 +352,10 @@ async function sendDm(account: InstagramAccount, token: string, body: unknown) {
     where: {
       instagramAccountId_igsid: { instagramAccountId: account.id, igsid: recipientId },
     },
-    select: { lastInboundAt: true, optedOut: true },
+    select: { lastInboundAt: true, lastInboundMessageAt: true, optedOut: true },
   });
   if (contact?.optedOut) return fail(409, "Contact opted out. Not sending.");
-  const win = windowState(contact?.lastInboundAt);
+  const win = conversationWindow(contact, useVerifiedWindow);
   if (!win.open) {
     return fail(
       409,
@@ -345,7 +363,7 @@ async function sendDm(account: InstagramAccount, token: string, body: unknown) {
     );
   }
 
-  const sent = await sendDirectMessage(token, account.instagramId, recipientId, text);
+  const sent = await sendDirectMessage(decryptToken(account.accessToken), account.instagramId, recipientId, text);
   return ok({ sent: true, messageId: sent.message_id, windowClosesAt: win.closesAt });
 }
 
@@ -486,12 +504,12 @@ async function discoverProfile(
   });
 }
 
-async function listLogs(query: URLSearchParams) {
+async function listLogs(query: URLSearchParams, workspaceId: string | undefined) {
   const since = query.get("since");
   const sinceDate = since ? new Date(since) : null;
   const logs = await prisma.dmLog.findMany({
     where: {
-      ...workspaceFilter(),
+      ...workspaceFilter(workspaceId),
       ...(sinceDate && !Number.isNaN(sinceDate.getTime())
         ? { createdAt: { gte: sinceDate } }
         : {}),
@@ -590,27 +608,27 @@ async function publishLimit(account: InstagramAccount, token: string) {
 }
 
 export async function handleAgentRequest(req: AgentRequest): Promise<AgentResponse> {
-  const { method, path, query, body } = req;
+  const { method, path, query, body, workspaceId, useVerifiedWindow = false } = req;
   const [root, accountRef, resource, id, action] = path;
 
   try {
     if (method === "GET" && root === "accounts" && path.length === 1) {
       const accounts = await prisma.instagramAccount.findMany({
-        where: workspaceFilter(),
+        where: workspaceFilter(workspaceId),
         orderBy: { connectedAt: "asc" },
       });
       return ok({ accounts: accounts.map(accountSummary) });
     }
 
     if (method === "GET" && root === "logs" && path.length === 1) {
-      return await listLogs(query);
+      return await listLogs(query, workspaceId);
     }
 
     if (root !== "accounts" || !accountRef || !resource) {
       return fail(404, "Not found.");
     }
 
-    const account = await findAccount(decodeURIComponent(accountRef));
+    const account = await findAccount(decodeURIComponent(accountRef), workspaceId);
     if (!account) return fail(404, `Account not found: ${accountRef}`);
     if (account.tokenInvalidAt) {
       return fail(
@@ -629,10 +647,18 @@ export async function handleAgentRequest(req: AgentRequest): Promise<AgentRespon
     if (resource === "automations") {
       if (method === "GET" && !id) return await listAutomations(account);
       if (method === "POST" && !id) return await createAutomation(account, body);
+      if (method === "GET" && id && !action) return await getAutomationFunnel(account, decodeURIComponent(id));
+      if (method === "POST" && id && action === "funnel") {
+        return await updateAutomationFunnel(account, decodeURIComponent(id), body);
+      }
       if (method === "POST" && id && (action === "pause" || action === "activate")) {
         return await setAutomationActive(account, decodeURIComponent(id), action === "activate");
       }
       return fail(404, "Not found.");
+    }
+
+    if (method === "POST" && resource === "messages" && !id) {
+      return await sendDm(account, body, useVerifiedWindow);
     }
 
     const token = decryptToken(account.accessToken);
@@ -640,7 +666,7 @@ export async function handleAgentRequest(req: AgentRequest): Promise<AgentRespon
     if (method === "GET") {
       if (resource === "media" && !id) return await listMedia(account, token, query);
       if (resource === "comments" && !id) return await listRecentComments(account, token, query);
-      if (resource === "conversations" && !id) return await listConversations(account, token);
+      if (resource === "conversations" && !id) return await listConversations(account, token, useVerifiedWindow);
       if (resource === "conversations" && id) return await getThread(account, token, id);
       if (resource === "insights" && !id) return await accountInsights(account, token, query);
       if (resource === "publish" && id) return await publishStatus(token, decodeURIComponent(id));
@@ -651,7 +677,6 @@ export async function handleAgentRequest(req: AgentRequest): Promise<AgentRespon
     }
 
     if (method === "POST") {
-      if (resource === "messages" && !id) return await sendDm(account, token, body);
       if (resource === "publish" && !id) return await publishStart(account, token, body);
       if (resource === "publish" && id && action === "go") return await publishGo(account, token, decodeURIComponent(id));
       if (resource === "comments" && id && action) {

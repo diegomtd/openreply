@@ -2,6 +2,7 @@ import { createDMWorker } from "@/lib/queue/dm-worker";
 import { recordWorkerHeartbeat } from "@/lib/ops/worker-health";
 import { reconcileComments } from "@/lib/polling/comment-reconciler";
 import os from "node:os";
+import { processCrmFollowUps } from "@/lib/crm/dispatch";
 
 const worker = createDMWorker();
 const startedAt = new Date().toISOString();
@@ -45,11 +46,20 @@ async function poll() {
 setTimeout(() => void poll(), 10_000);
 const pollTimer = setInterval(() => void poll(), POLL_INTERVAL_MS);
 
+let crmRun: Promise<void> | null = null;
+const crmTimer = setInterval(() => {
+  if (crmRun) return;
+  crmRun = processCrmFollowUps()
+    .catch((error) => { console.error("[CRM] Follow-up processing failed:", error instanceof Error ? error.name : "Error"); })
+    .finally(() => { crmRun = null; });
+}, 30_000);
+
 async function shutdown(signal: string) {
   console.log(`[DM Worker] ${signal} received, closing worker`);
   clearInterval(heartbeatTimer);
   clearInterval(pollTimer);
-  await worker.close();
+  clearInterval(crmTimer);
+  await Promise.all([worker.close(), crmRun]);
   process.exit(0);
 }
 

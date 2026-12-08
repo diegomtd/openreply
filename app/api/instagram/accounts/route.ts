@@ -22,13 +22,13 @@ export async function GET() {
   const instagramAccounts = await prisma.instagramAccount.findMany({
     where: { workspaceId },
     orderBy: { connectedAt: "desc" },
-    select: { id: true, username: true, instagramId: true, name: true },
+    select: { id: true, username: true, instagramId: true, name: true, easyConnection: { select: { id: true } } },
   });
 
   return NextResponse.json({
     success: true,
     data: {
-      instagramAccounts,
+      instagramAccounts: instagramAccounts.map(({ easyConnection, ...account }) => ({ ...account, easyManaged: Boolean(easyConnection) })),
       selectedInstagramAccountId: instagramAccounts[0]?.id ?? null,
     },
   });

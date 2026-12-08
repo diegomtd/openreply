@@ -37,14 +37,23 @@ function formatTime(iso: string | null): string {
 }
 
 export default function InboxPage() {
-  const [accounts, setAccounts] = useState<AccountOption[]>([]);
+  const [accounts, setAccounts] = useState<(AccountOption & { easyManaged?: boolean })[]>([]);
+  const [crmTarget] = useState(() => {
+    if (typeof window === "undefined") return null;
+    const query = new URLSearchParams(window.location.search);
+    const account = query.get("conta");
+    const contact = query.get("pessoa");
+    return account && contact ? { account, contact } : null;
+  });
+  const openedCrmTarget = useRef(false);
   // Seed from the last-used account so a revisit can paint the cached
   // conversation list immediately, before the account list even loads.
   const [selectedAccountId, setSelectedAccountId] = useState(() => {
     if (typeof window === "undefined") return "";
-    return window.sessionStorage.getItem("inbox:selectedAccount") ?? "";
+    return new URLSearchParams(window.location.search).get("conta") ?? window.sessionStorage.getItem("inbox:selectedAccount") ?? "";
   });
 
+  const receiveOnly = accounts.some((profile) => profile.id === selectedAccountId && profile.easyManaged);
   const [conversations, setConversations] = useState<ConversationListItem[]>([]);
   const [convLoading, setConvLoading] = useState(true);
   const [convError, setConvError] = useState<string | null>(null);
@@ -100,8 +109,16 @@ export default function InboxPage() {
         );
         const data = await res.json();
         if (data.success) {
-          setConversations(data.data.conversations);
-          writeCache(convCacheKey(selectedAccountId), data.data.conversations);
+          const next: ConversationListItem[] = data.data.conversations;
+          setConversations(next);
+          if (!openedCrmTarget.current && crmTarget?.account === selectedAccountId) {
+            const match = next.find((conversation) => conversation.contact.id === crmTarget.contact);
+            if (match) {
+              openedCrmTarget.current = true;
+              setActiveId((open) => open ?? match.id);
+            }
+          }
+          writeCache(convCacheKey(selectedAccountId), next);
           setConvError(null);
         } else if (!silent) {
           setConvError(data.error ?? "Não foi possível carregar as conversas");
@@ -112,7 +129,7 @@ export default function InboxPage() {
         if (!silent) setConvLoading(false);
       }
     },
-    [selectedAccountId]
+    [selectedAccountId, crmTarget]
   );
 
   // Load + poll conversations for the selected account. A cached list is shown
@@ -385,7 +402,11 @@ export default function InboxPage() {
                 {sendError && (
                   <p className="mb-2 text-xs text-error">{sendError}</p>
                 )}
-                <div className="flex items-end gap-2">
+                {receiveOnly ? (
+                  <a className="text-sm text-accent" href="https://www.instagram.com/direct/inbox/" target="_blank" rel="noreferrer">
+                    Responder no Instagram
+                  </a>
+                ) : <div className="flex items-end gap-2">
                   <textarea
                     value={draft}
                     onChange={(e) => setDraft(e.target.value)}
@@ -402,7 +423,7 @@ export default function InboxPage() {
                   >
                     {sending ? "Enviando…" : "Enviar"}
                   </button>
-                </div>
+                </div>}
               </div>
             </>
           )}

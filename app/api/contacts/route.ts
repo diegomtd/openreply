@@ -1,3 +1,5 @@
+import { canOperateInbox } from "@/lib/workspace-permissions";
+import { getCurrentWorkspaceContext } from "@/lib/workspace-access";
 /**
  * Contacts API.
  *
@@ -121,13 +123,17 @@ const patchSchema = z
   });
 
 export async function PATCH(request: NextRequest) {
-  const workspaceId = await getCurrentWorkspaceId();
-  if (!workspaceId) {
+  const context = await getCurrentWorkspaceContext();
+  if (!context) {
     return NextResponse.json(
       { success: false, error: "Unauthorized" },
       { status: 401 }
     );
   }
+  if (!canOperateInbox(context.role)) {
+    return NextResponse.json({ success: false, error: "Seu papel permite consultar os contatos e conversas." }, { status: 403 });
+  }
+  const { workspaceId } = context;
 
   let body: unknown;
   try {

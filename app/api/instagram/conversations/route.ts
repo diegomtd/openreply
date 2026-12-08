@@ -1,3 +1,6 @@
+import { canOperateInbox } from "@/lib/workspace-permissions";
+import { getCurrentWorkspaceContext } from "@/lib/workspace-access";
+import { listEasyInstagramConversations } from "@/lib/easy-instagram/inbox";
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentWorkspaceId } from "@/lib/auth";
 import { getWorkspaceInstagramAccount } from "@/lib/instagram-accounts";
@@ -7,6 +10,7 @@ import {
   MetaApiError,
 } from "@/lib/meta/client";
 import { decryptToken } from "@/lib/meta/oauth";
+import { prisma } from "@/lib/db/client";
 
 export interface ConversationListItem {
   id: string;
@@ -21,7 +25,7 @@ export interface ConversationListItem {
 
 export interface ConversationsResponse {
   conversations: ConversationListItem[];
-  account: { id: string; username: string; instagramId: string };
+  account: { id: string; username: string; instagramId: string; sendSupported?: boolean };
 }
 
 // List the account's DM conversations for the inbox.
@@ -36,13 +40,22 @@ export async function GET(request: NextRequest) {
 
   const account = await getWorkspaceInstagramAccount(
     workspaceId,
-    request.nextUrl.searchParams.get("instagramAccountId")
+    request.nextUrl.searchParams.get("instagramAccountId"),
+    true
   );
   if (!account) {
     return NextResponse.json(
       { success: false, error: "Instagram account not connected." },
       { status: 400 }
     );
+  }
+
+  if (!account.accessToken) {
+    const data: ConversationsResponse = {
+      conversations: await listEasyInstagramConversations(account),
+      account: { id: account.id, username: account.username, instagramId: account.instagramId, sendSupported: false },
+    };
+    return NextResponse.json({ success: true, data });
   }
 
   try {
@@ -95,13 +108,17 @@ export async function GET(request: NextRequest) {
 
 // Send a direct message reply.
 export async function POST(request: NextRequest) {
-  const workspaceId = await getCurrentWorkspaceId();
-  if (!workspaceId) {
+  const context = await getCurrentWorkspaceContext();
+  if (!context) {
     return NextResponse.json(
       { success: false, error: "Unauthorized" },
       { status: 401 }
     );
   }
+  if (!canOperateInbox(context.role)) {
+    return NextResponse.json({ success: false, error: "Seu papel permite consultar os contatos e conversas." }, { status: 403 });
+  }
+  const { workspaceId } = context;
 
   let body: { instagramAccountId?: string; recipientId?: string; text?: string };
   try {
@@ -113,8 +130,9 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const text = body.text?.trim();
-  if (!body.recipientId || !text) {
+  const text = typeof body?.text === "string" ? body.text.trim() : "";
+  const recipientId = body?.recipientId;
+  if (typeof recipientId !== "string" || !recipientId || !text) {
     return NextResponse.json(
       { success: false, error: "A recipient and message are required." },
       { status: 400 }
@@ -123,7 +141,8 @@ export async function POST(request: NextRequest) {
 
   const account = await getWorkspaceInstagramAccount(
     workspaceId,
-    body.instagramAccountId ?? null
+    body.instagramAccountId ?? null,
+    true
   );
   if (!account) {
     return NextResponse.json(
@@ -132,12 +151,30 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  if (!account.accessToken) {
+    return NextResponse.json({
+      success: false, error: "O perfil EasyCoexistence recebe mensagens aqui. Para responder manualmente, abra o Instagram.",
+    }, { status: 409 });
+  }
+
   try {
     const accessToken = decryptToken(account.accessToken);
+    await prisma.$transaction(async (tx) => {
+      const where = { workspaceId, instagramAccountId: account.id, igsid: recipientId };
+      await tx.contact.updateMany({
+        where: { ...where, crmFollowUps: { some: { automatic: true, status: { in: ["SCHEDULED", "SENDING"] } } } },
+        data: { crmPaused: true },
+      });
+      await tx.crmFollowUp.updateMany({
+        where: { status: "SCHEDULED", automatic: true, contact: where },
+        data: { status: "CANCELLED", reason: "A equipe assumiu o atendimento no Direct." },
+      });
+    });
+
     const result = await sendDirectMessage(
       accessToken,
       account.instagramId,
-      body.recipientId,
+      recipientId,
       text
     );
     return NextResponse.json({ success: true, data: result });

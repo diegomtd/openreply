@@ -39,6 +39,12 @@ const navGroups: { heading: string | null; items: NavItem[] }[] = [
         hint: "Conversas do Instagram",
       },
       {
+        label: "CRM do Direct",
+        href: "/crm",
+        icon: "M3.75 5.25h16.5v13.5H3.75zM9 5.25v13.5m6-13.5v13.5",
+        hint: "Etapas, responsáveis e retornos",
+      },
+      {
         label: "Contatos",
         href: "/contacts",
         icon: "M15.75 6.75a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.5 20.25a7.5 7.5 0 0 1 15 0",
@@ -94,10 +100,18 @@ const navGroups: { heading: string | null; items: NavItem[] }[] = [
   },
 ];
 
+const platformAdminItem: NavItem = {
+  label: "Admin do Anzol",
+  href: "/admin",
+  icon: "M12 3 4 6v5c0 4.7 3.2 8.4 8 10 4.8-1.6 8-5.3 8-10V6l-8-3Zm-3 9 2 2 4-4",
+  hint: "Usuários, workspaces, conexões e ofertas",
+};
+
 interface SidebarProps {
   isOpen: boolean;
   onClose: () => void;
   workspaceName: string;
+  platformAdmin?: boolean;
   /** Nome da marca (Configurações → Aparência); "Anzol" por padrão. */
   marca: string;
 }
@@ -106,6 +120,7 @@ export default function Sidebar({
   isOpen,
   onClose,
   workspaceName,
+  platformAdmin,
   marca,
 }: SidebarProps) {
   const pathname = usePathname();
@@ -156,7 +171,7 @@ export default function Sidebar({
                   {group.heading}
                 </p>
               )}
-              {group.items.map((item) => {
+              {(platformAdmin && group.heading === "Sistema" ? [...group.items, platformAdminItem] : group.items).map((item) => {
                 const matches = AUTOMATION_ROUTES.includes(item.href)
                   ? AUTOMATION_ROUTES
                   : [item.href];

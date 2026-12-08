@@ -46,7 +46,12 @@ import {
 } from "@/lib/billing/usage";
 import { recordWorkerAlert } from "@/lib/ops/worker-health";
 import { isWindowOpen } from "@/lib/broadcast/window";
-import { decideSequenceStep } from "@/lib/funnels/sequence";
+import { getInboundMessageTime } from "@/lib/crm/policy";
+import { WELCOME_REPLY_PREFIX } from "@/lib/instagram/welcome";
+import { answerWelcomeChoice, sendWelcomeMenu } from "@/lib/instagram/welcome-worker";
+import { workspaceFeatureEnabled } from "@/lib/platform/features";
+import { chooseOpeningVariant, openingTestKey, pickVariantStep, type CampaignVariant } from "@/lib/funnels/opening-experiment";
+import { decideSequenceStep, hasVerifiedConversationWindow } from "@/lib/funnels/sequence";
 import { isTokenDead, markTokenInvalid } from "@/lib/meta/account-health";
 import {
   buildTrackedUrl,
@@ -219,13 +224,15 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
     commenterId,
     commenterName,
     mediaId,
+    fromLive = false,
   } = job.data;
   const requeueAttempt = job.data.requeueAttempt ?? 0;
 
   const automations = await prisma.automation.findMany({
     where: {
-      // Match campaigns bound to this specific post, plus any-post campaigns.
-      OR: [{ postId: mediaId }, { matchAnyPost: true }],
+      ...(fromLive
+        ? { liveCommentTriggerEnabled: true }
+        : { OR: [{ postId: mediaId }, { matchAnyPost: true }] }),
       isActive: true,
       instagramAccount: {
         instagramId: instagramAccountId,
@@ -265,6 +272,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
   };
 
   for (const automation of automations) {
+    if (fromLive && !(await workspaceFeatureEnabled("INSTAGRAM_LIVE", automation.workspaceId))) continue;
     // "Any word" campaigns fire on every comment; otherwise require a keyword hit.
     const matchResult = automation.matchAnyWord
       ? { matched: true, matchedKeyword: null }
@@ -290,12 +298,13 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
     const alreadyDmd = existingLog?.status === "SENT";
     const alreadyPublicReplied = Boolean(existingLog?.publicReplySentAt);
     const needsDm = !alreadyDmd;
+    const publicReplyEnabled = automation.publicReplyEnabled && !fromLive;
 
     // Skip only when there is genuinely nothing left to do. A comment whose DM
     // already sent but whose public reply never posted (e.g. it hit a rate
     // limit) must still come back so the public reply can be retried.
     if (existingLog?.status === "SKIPPED_PLAN_LIMIT") continue;
-    if (alreadyDmd && (alreadyPublicReplied || !automation.publicReplyEnabled)) {
+    if (alreadyDmd && (alreadyPublicReplied || !publicReplyEnabled)) {
       continue;
     }
 
@@ -400,24 +409,28 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
           ? [automation.publicReplyMessage]
           : [];
     if (
-      automation.publicReplyEnabled &&
+      publicReplyEnabled &&
       replyPool.length > 0 &&
       !existingLog?.publicReplySentAt
     ) {
       try {
         const chosen = replyPool[Math.floor(Math.random() * replyPool.length)];
-        const publicReply = renderMessageWithTracking({
-          message: chosen,
-          commenterName,
-          trackedLinks: automation.trackedLinks,
-        });
-        await sendCommentReply(accessToken, commentId, publicReply);
-        await prisma.dmLog.update({
-          where: {
-            automationId_commentId: { automationId: automation.id, commentId },
-          },
-          data: { publicReplySentAt: new Date(), publicReplyError: null },
-        });
+        const publicReply = automation.requireFollow
+          ? renderMessageWithoutLink({ message: chosen, commenterName })
+          : renderMessageWithTracking({
+              message: chosen,
+              commenterName,
+              trackedLinks: automation.trackedLinks,
+            });
+        if (publicReply.trim()) {
+          await sendCommentReply(accessToken, commentId, publicReply);
+          await prisma.dmLog.update({
+            where: {
+              automationId_commentId: { automationId: automation.id, commentId },
+            },
+            data: { publicReplySentAt: new Date(), publicReplyError: null },
+          });
+        }
       } catch (error) {
         console.error(
           "[DM Worker] Public comment reply failed:",
@@ -573,7 +586,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
         usage.periodStart
       );
 
-      if (rateLimit.shouldSkip) {
+      if (rateLimit.shouldSkip || fromLive) {
         await prisma.dmLog.update({
           where: {
             automationId_commentId: {
@@ -641,8 +654,15 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
 
     try {
       if (useOpeningDm) {
+        const experiment = openingTestKey(automation) && await workspaceFeatureEnabled("OPENING_AB", automation.workspaceId)
+          ? chooseOpeningVariant(automation, commenterId) : null;
+        const trackedOpening = experiment ? await prisma.dmLog.update({
+          where: { automationId_commentId: { automationId: automation.id, commentId } },
+          data: { openingTestKey: experiment.key, openingVariant: experiment.variant },
+          select: { id: true },
+        }) : null;
         const openingText = renderMessageWithTracking({
-          message: automation.openingDmMessage as string,
+          message: experiment?.message ?? automation.openingDmMessage as string,
           commenterName,
           trackedLinks: [],
         });
@@ -653,8 +673,8 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
           openingText,
           automation.openingDmButtonLabel as string,
           automation.requireFollow
-            ? `followcheck:${automation.id}`
-            : `reveal:${automation.id}`
+            ? "followcheck:" + automation.id + (trackedOpening ? ":" + trackedOpening.id : "")
+            : "reveal:" + automation.id + (trackedOpening ? ":" + trackedOpening.id : "")
         );
       } else if (sendFollowPrompt) {
         const promptText = renderMessageWithoutLink({
@@ -745,6 +765,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
         automationId: automation.id,
         scopeKey: mediaId,
         commenterName,
+        sourceMediaId: mediaId,
       });
       contact = { ...commentContact, lastAutomationSentAt: new Date() };
 
@@ -789,6 +810,16 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
       });
       throw error;
     }
+
+    if (!useOpeningDm && !sendFollowPrompt) {
+      await scheduleSequenceStep({
+        instagramAccountId,
+        userId: commenterId,
+        automationId: automation.id,
+        commenterName,
+        afterOrder: 0,
+      });
+    }
   }
 }
 
@@ -798,13 +829,13 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
  * IGSID (same id as their comment author id), which we DM directly.
  */
 async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
-  const { instagramAccountId, userId, payload, fallback } = job.data;
+  const { instagramAccountId, userId, payload, fallback, sentAtMs } = job.data;
 
   const isFollowCheck = payload.startsWith("followcheck:");
   if (!isFollowCheck && !payload.startsWith("reveal:")) return;
-  const automationId = payload.slice(
+  const [automationId, openingLogId] = payload.slice(
     isFollowCheck ? "followcheck:".length : "reveal:".length
-  );
+  ).split(":");
 
   const automation = await prisma.automation.findFirst({
     where: { id: automationId, isActive: true },
@@ -837,7 +868,7 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
         igsid: userId,
       },
     },
-    select: { id: true, optedOut: true },
+    select: { id: true, optedOut: true, lastInboundMessageAt: true },
   });
   if (contact?.optedOut) {
     console.log(
@@ -846,13 +877,41 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
     return;
   }
 
-  // Um toque de verdade no botão é a pessoa interagindo: abre a janela de 24h
-  // da Meta. Registrar isso é o que deixa o funil (e o Envio ativo) saber até
-  // quando dá para falar com ela. O fallback de leitura não é toque.
-  if (contact && !fallback) {
-    await prisma.contact.update({
-      where: { id: contact.id },
-      data: { lastInboundAt: new Date() },
+  const now = new Date();
+  const interactionAt = fallback ? null : getInboundMessageTime(sentAtMs, now);
+  if (!hasVerifiedConversationWindow(interactionAt, contact?.lastInboundMessageAt, now)) {
+    return;
+  }
+  let experiment: CampaignVariant | undefined;
+  if (openingLogId && interactionAt) {
+    const origin = await prisma.dmLog.findFirst({
+      where: {
+        id: openingLogId, workspaceId: automation.workspaceId, automationId,
+        commenterId: userId, instagramAccountId: automation.instagramAccountId, status: "SENT",
+      },
+      select: { openingVariant: true, openingTestKey: true },
+    });
+    if (!origin) return;
+    if (origin.openingTestKey && (origin.openingVariant === "A" || origin.openingVariant === "B") &&
+        await workspaceFeatureEnabled("OPENING_AB", automation.workspaceId)) {
+      experiment = { key: origin.openingTestKey, variant: origin.openingVariant };
+    }
+    await prisma.dmLog.updateMany({
+      where: {
+        id: openingLogId, workspaceId: automation.workspaceId, automationId,
+        commenterId: userId, instagramAccountId: automation.instagramAccountId,
+        openingTestKey: { not: null }, openingTappedAt: null, status: "SENT",
+      },
+      data: { openingTappedAt: interactionAt },
+    });
+  }
+  if (contact && interactionAt) {
+    await prisma.contact.updateMany({
+      where: {
+        id: contact.id,
+        OR: [{ lastInboundAt: null }, { lastInboundAt: { lt: interactionAt } }],
+      },
+      data: { lastInboundAt: interactionAt },
     });
   }
 
@@ -886,20 +945,17 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
     return;
   }
 
-  // Follow-gate: before revealing the link, verify the user follows. On a
-  // `followcheck:` tap a non-follower gets the prompt again (no quota spent);
-  // on a read fallback a non-follower is silently skipped — the gate must not
-  // be bypassable by just reading the DM and waiting. Following, or
-  // unverifiable (null), falls through and delivers the link — fail-open so a
-  // real follower is never trapped.
-  if ((isFollowCheck || fallback) && automation.requireFollow) {
+  // Every reveal, including an old button or a read receipt, uses the
+  // current gate setting. Unknown follow status keeps the bonus pending.
+  if (automation.requireFollow) {
     const follows = await getUserFollowStatus(accessToken, userId);
-    if (follows === false) {
+    if (follows !== true) {
       if (fallback) return;
       const promptText = renderMessageWithoutLink({
-        message:
-          automation.followPromptMessage ||
-          "antes de eu te mandar o link, um favor: me segue aqui. é de graça, não ganho nada com isso. toca no botão quando estiver me seguindo e eu te envio na hora",
+        message: follows === null
+          ? "O Instagram ainda está verificando se você segue. Se já seguiu, mande uma mensagem aqui e toque no botão para eu conferir de novo."
+          : automation.followPromptMessage ||
+            "Me segue no Instagram e toca no botão para receber seu bônus.",
         commenterName,
       });
       try {
@@ -909,7 +965,7 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
           userId,
           promptText,
           automation.followPromptButtonLabel || "estou te seguindo",
-          `followcheck:${automation.id}`
+          `followcheck:${automation.id}${experiment ? `:${openingLogId}` : ""}`
         );
       } catch (error) {
         console.log(
@@ -946,21 +1002,12 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
   try {
     await sendRevealDirectMessage(
       accessToken,
-      automation,
+      experiment?.variant === "B" && automation.bonusMessageB ? { ...automation, dmMessage: automation.bonusMessageB } : automation,
       userId,
       commenterName,
       "postback",
       contact?.id
     );
-    // The link is out, so the sequence starts. Each step schedules the next one
-    // as it lands, so nothing after an opt-out is ever sent.
-    await scheduleSequenceStep({
-      instagramAccountId: automation.instagramAccount.instagramId,
-      userId,
-      automationId: automation.id,
-      commenterName,
-      afterOrder: 0,
-    });
     await prisma.dmLog.upsert({
       where: {
         automationId_commentId: { automationId: automation.id, commentId: dedupeId },
@@ -973,26 +1020,17 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
         commenterName,
         commentText: "(button tap)",
         commentId: dedupeId,
+        ...(experiment ? { openingTestKey: experiment.key, openingVariant: experiment.variant, experimentStage: "BONUS" } : {}),
         status: "SENT",
         dmSentAt: new Date(),
       },
-      update: { status: "SENT", dmSentAt: new Date(), errorMessage: null },
+      update: { ...(experiment ? { openingTestKey: experiment.key, openingVariant: experiment.variant, experimentStage: "BONUS" } : {}), status: "SENT", dmSentAt: new Date(), errorMessage: null },
     });
   } catch (error) {
     await releaseWorkspaceDMReservation(automation.workspaceId, usage.periodStart);
 
-    // The read fallback is speculative: it only runs when the user read the
-    // opening DM and never tapped the button, which means they never messaged
-    // us, which means the 24-hour window is closed and Meta rejects the send
-    // ("outside of allowed window"). That is the expected outcome here, not a
-    // failure the user can act on — so don't log it as FAILED and don't retry
-    // it against a window that cannot reopen on its own. It still delivers in
-    // the case that does work: the user replied by typing instead of tapping.
     if (fallback) {
-      console.log(
-        "[DM Worker] Read fallback not delivered (messaging window closed):",
-        formatError(error)
-      );
+      console.log("[DM Worker] Read fallback could not deliver the bonus:", formatError(error));
       return;
     }
 
@@ -1015,6 +1053,16 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
     });
     throw error;
   }
+
+  await scheduleSequenceStep({
+    instagramAccountId,
+    userId,
+    automationId,
+    commenterName,
+    afterOrder: 0,
+    interactionAt: interactionAt?.toISOString(),
+    experiment,
+  });
 }
 
 /**
@@ -1025,7 +1073,7 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
  * queueing every step up front — is what lets a contact who opts out halfway
  * through stop receiving the rest.
  */
-async function scheduleSequenceStep(params: {
+type SequenceSchedule = {
   instagramAccountId: string;
   userId: string;
   automationId: string;
@@ -1033,7 +1081,21 @@ async function scheduleSequenceStep(params: {
   afterOrder: number;
   /** Quando o link saiu. Vazio no primeiro agendamento: vira "agora". */
   chainStartedAt?: string | null;
-}): Promise<void> {
+  interactionAt?: string | null;
+  experiment?: CampaignVariant;
+};
+
+async function scheduleSequenceStep(params: SequenceSchedule) {
+  try {
+    await enqueueSequenceStep(params);
+  } catch (error) {
+    // The preceding DM has already been accepted. Report the scheduling
+    // failure without retrying that send.
+    console.error("[DM Worker] Could not schedule follow-up for campaign", params.automationId, formatError(error));
+  }
+}
+
+async function enqueueSequenceStep(params: SequenceSchedule) {
   const next = await prisma.automationStep.findFirst({
     where: {
       automationId: params.automationId,
@@ -1041,7 +1103,7 @@ async function scheduleSequenceStep(params: {
       message: { not: "" },
     },
     orderBy: { order: "asc" },
-    select: { order: true, delayMinutes: true },
+    select: { id: true, order: true, delayMinutes: true, delayMinutesB: true },
   });
 
   if (!next) return;
@@ -1054,12 +1116,17 @@ async function scheduleSequenceStep(params: {
       automationId: params.automationId,
       commenterName: params.commenterName ?? null,
       stepOrder: next.order,
-      chainStartedAt: params.chainStartedAt ?? new Date().toISOString(),
+      stepId: next.id,
+      chainStartedAt: params.chainStartedAt === undefined
+        ? new Date().toISOString()
+        : params.chainStartedAt,
+      interactionAt: params.interactionAt ?? null,
+      experiment: params.experiment,
     },
     {
-      delay: Math.max(0, next.delayMinutes) * 60_000,
+      delay: Math.max(0, params.experiment?.variant === "B" ? next.delayMinutesB ?? next.delayMinutes : next.delayMinutes) * 60_000,
       // Deterministic, so a repeat button tap cannot double up one step.
-      jobId: `step_${params.automationId}_${params.userId}_${next.order}`,
+      jobId: `step_${params.automationId}_${params.userId}_${next.id}`,
     }
   );
 }
@@ -1082,7 +1149,10 @@ async function processFollowUp(job: Job<ProcessFollowUpJob>): Promise<void> {
     where: { id: automationId, isActive: true },
     include: {
       instagramAccount: true,
-      steps: { where: { order: stepOrder }, take: 1 },
+      steps: {
+        where: { order: stepOrder, ...(job.data.stepId ? { id: job.data.stepId } : {}) },
+        take: 1,
+      },
       trackedLinks: {
         select: { slug: true, label: true, destinationUrl: true },
         orderBy: { createdAt: "asc" },
@@ -1090,7 +1160,8 @@ async function processFollowUp(job: Job<ProcessFollowUpJob>): Promise<void> {
     },
   });
 
-  const step = automation?.steps[0];
+  const current = automation?.steps[0];
+  const step = current ? pickVariantStep(current, job.data.experiment) : null;
 
   if (
     !automation ||
@@ -1102,6 +1173,8 @@ async function processFollowUp(job: Job<ProcessFollowUpJob>): Promise<void> {
     return;
   }
 
+  if (job.data.experiment?.variant === "B" && !(await workspaceFeatureEnabled("OPENING_AB", automation.workspaceId))) return;
+
   // Scheduled minutes ago; the contact may have asked to stop since. Returning
   // here also ends the chain, because the next step is only scheduled below.
   const contact = await prisma.contact.findUnique({
@@ -1111,17 +1184,22 @@ async function processFollowUp(job: Job<ProcessFollowUpJob>): Promise<void> {
         igsid: userId,
       },
     },
-    select: { id: true, optedOut: true, lastInboundAt: true },
+    select: { id: true, optedOut: true, crmPaused: true, lastInboundMessageAt: true },
   });
-  if (contact?.optedOut) return;
+  if (!contact || contact.optedOut || contact.crmPaused) return;
 
-  const chainStartedAt = job.data.chainStartedAt
-    ? new Date(job.data.chainStartedAt)
-    : null;
+  const chainStartedAt = job.data.chainStartedAt ? new Date(job.data.chainStartedAt) : null;
+  const interactionAt = job.data.interactionAt ? new Date(job.data.interactionAt) : null;
   const clicked =
-    step.condition !== "ALWAYS" && contact
+    step.condition !== "ALWAYS"
       ? (await prisma.linkClick.count({
-          where: { automationId: automation.id, contactId: contact.id },
+          where: {
+            automationId: automation.id,
+            contactId: contact.id,
+            ...(chainStartedAt && Number.isFinite(chainStartedAt.getTime())
+              ? { createdAt: { gte: chainStartedAt } }
+              : {}),
+          },
         })) > 0
       : false;
   const decision = decideSequenceStep({
@@ -1129,7 +1207,8 @@ async function processFollowUp(job: Job<ProcessFollowUpJob>): Promise<void> {
     clicked,
     stopOnReply: automation.stopOnReply,
     chainStartedAt,
-    lastInboundAt: contact?.lastInboundAt ?? null,
+    lastInboundAt: contact.lastInboundMessageAt,
+    interactionAt,
   });
   if (decision.action === "stop") {
     console.log(
@@ -1144,6 +1223,8 @@ async function processFollowUp(job: Job<ProcessFollowUpJob>): Promise<void> {
     commenterName,
     afterOrder: stepOrder,
     chainStartedAt: job.data.chainStartedAt ?? null,
+    interactionAt: job.data.interactionAt ?? null,
+    experiment: job.data.experiment,
   };
   if (decision.action === "skip") {
     await scheduleSequenceStep(chainParams);
@@ -1157,19 +1238,68 @@ async function processFollowUp(job: Job<ProcessFollowUpJob>): Promise<void> {
     return;
   }
 
+  const key = { automationId: automation.id, commentId: `followup:${step.id}:${userId}` };
+  const claimed = await prisma.dmLog.createMany({
+    data: {
+      ...key,
+      instagramAccountId: automation.instagramAccountId,
+      workspaceId: automation.workspaceId,
+      commenterId: userId,
+      commenterName: commenterName ?? null,
+      commentText: "(follow-up " + stepOrder + ")",
+      ...(job.data.experiment ? {
+        openingTestKey: job.data.experiment.key, openingVariant: job.data.experiment.variant, experimentStage: "FOLLOW_UP",
+      } : {}),
+    },
+    skipDuplicates: true,
+  });
+  if (!claimed.count) return;
+
+  const finish = (status: DmStatus, errorMessage: string | null = null) =>
+    prisma.dmLog.update({
+      where: { automationId_commentId: key },
+      data: { status, errorMessage, dmSentAt: status === "SENT" ? new Date() : null },
+    });
+
+  const usage = await reserveWorkspaceDMSend(automation.workspaceId);
+  if (!usage.allowed) {
+    await finish("SKIPPED_PLAN_LIMIT", `Monthly DM limit reached (${usage.limit})`);
+    return;
+  }
+
+  // Check again immediately before sending, since the queue and billing can
+  // take time and the recipient can reply or pause while this job is running.
+  const latest = await prisma.contact.findUnique({
+    where: { id: contact.id },
+    select: { optedOut: true, crmPaused: true, lastInboundMessageAt: true },
+  });
+  const ready = latest && !latest.optedOut && !latest.crmPaused
+    ? decideSequenceStep({
+        condition: step.condition,
+        clicked,
+        stopOnReply: automation.stopOnReply,
+        chainStartedAt,
+        lastInboundAt: latest.lastInboundMessageAt,
+        interactionAt,
+      })
+    : null;
+  if (ready?.action !== "send") {
+    await releaseWorkspaceDMReservation(automation.workspaceId, usage.periodStart);
+    await finish("SKIPPED_DEDUP", ready && "reason" in ready ? ready.reason : "Contact is paused or absent");
+    return;
+  }
+
   try {
     await sendDirectMessage(
       accessToken,
       automation.instagramAccount.instagramId,
       userId,
-      // {link} no passo vira o link rastreado (é o lembrete "não abriu? tá
-      // aqui"); sem link na automação, o marcador some como antes.
-      (automation.trackedLinks?.length ?? 0) > 0
+      automation.trackedLinks.length > 0
         ? renderMessageWithTracking({
             message: step.message,
             commenterName: commenterName ?? null,
             trackedLinks: automation.trackedLinks,
-            contactId: contact?.id,
+            contactId: contact.id,
           })
         : renderMessageWithoutLink({
             message: step.message,
@@ -1177,14 +1307,17 @@ async function processFollowUp(job: Job<ProcessFollowUpJob>): Promise<void> {
           })
     );
   } catch (error) {
-    console.log(
-      `[DM Worker] Failed to send sequence step ${stepOrder}:`,
-      formatError(error)
-    );
-    // Don't chain past a failure: a closed messaging window rejects every later
-    // step the same way.
+    if (error instanceof MetaApiError) {
+      await releaseWorkspaceDMReservation(automation.workspaceId, usage.periodStart);
+    }
+    if (isTokenDead(error)) {
+      await markTokenInvalid(automation.instagramAccountId, formatError(error));
+    }
+    // A transport failure can mean Meta already accepted the message.
+    await finish("FAILED", formatError(error));
     return;
   }
+  await finish("SENT");
 
   await scheduleSequenceStep(chainParams);
 }
@@ -1223,6 +1356,24 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
     inbound: true,
   });
 
+  const inboundAt = trigger === "STORY_MENTION" ? null : getInboundMessageTime(job.data.sentAtMs, new Date());
+  if (inboundAt) {
+    await prisma.contact.updateMany({
+      where: {
+        id: contact.id,
+        OR: [{ lastInboundMessageAt: null }, { lastInboundMessageAt: { lt: inboundAt } }],
+      },
+      data: { lastInboundMessageAt: inboundAt },
+    });
+  }
+
+  const firstDirect = trigger === "DM" && inboundAt && !job.data.quickReply
+    ? (await prisma.contact.updateMany({
+        where: { id: contact.id, OR: [{ firstDirectMessageId: null }, { firstDirectMessageId: messageId }] },
+        data: { firstDirectMessageId: messageId },
+      })).count > 0
+    : false;
+
   // A stop word never gets an automated answer — it silences every automation
   // for this person instead. Checked before any campaign matching so an opt-out
   // can never itself trigger a reply. A story mention carries no text, so there
@@ -1239,6 +1390,17 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
       console.log(
         `[DM Worker] Contact ${senderId} opted out of automations via message`
       );
+    }
+    return;
+  }
+
+  const welcomeInput = inboundAt ? {
+    accountId: account.id, workspaceId: account.workspaceId,
+    contactId: contact.id, senderId, inboundAt,
+  } : null;
+  if (job.data.quickReply?.startsWith(WELCOME_REPLY_PREFIX)) {
+    if (welcomeInput) {
+      await answerWelcomeChoice({ ...welcomeInput, payload: job.data.quickReply });
     }
     return;
   }
@@ -1301,6 +1463,7 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
   // comment is scoped to its post, so ONCE_PER_POST means once per story. Falls
   // back to the DM scope when Instagram does not name the story.
   const scopeKey = storyId ? `story:${storyId}` : DM_SCOPE;
+  let matchedCampaign = false;
 
   for (const automation of automations) {
     // A story mention has no text at all, so keywords cannot apply — every
@@ -1315,6 +1478,7 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
           );
 
     if (!matchResult.matched) continue;
+    matchedCampaign = true;
 
     const logKey = {
       automationId_commentId: {
@@ -1397,13 +1561,7 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
 
     const commenterName = contactState.username;
 
-    // Follow gate: anyone not confirmed as a follower gets the prompt instead of
-    // the link, with the same `followcheck:` button that re-verifies on tap.
-    // `null` (unverifiable) prompts too — this is first contact, exactly like a
-    // comment, so it follows processComment's fail-closed rule rather than the
-    // postback path's fail-open one. Fail-open is only safe after a tap, where
-    // the user has already claimed to follow; here it would hand the link to
-    // anyone whose status the API happens not to resolve.
+    // Ask for confirmation before delivering a gated bonus.
     let sendFollowPrompt = false;
     if (automation.requireFollow) {
       const follows = await getUserFollowStatus(accessToken, senderId);
@@ -1499,6 +1657,9 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
       });
       throw error;
     }
+  }
+  if (firstDirect && welcomeInput && !matchedCampaign) {
+    await sendWelcomeMenu({ ...welcomeInput, messageId });
   }
 }
 

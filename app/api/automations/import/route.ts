@@ -1,3 +1,4 @@
+import { canEditCampaigns } from "@/lib/workspace-permissions";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db/client";
@@ -5,7 +6,6 @@ import { getWorkspaceInstagramAccount } from "@/lib/instagram-accounts";
 import { generateReportShareSlug } from "@/lib/reports/share";
 import { generateTrackedLinkSlug } from "@/lib/tracking/server";
 import {
-  canManageWorkspace,
   getCurrentWorkspaceContext,
 } from "@/lib/workspace-access";
 
@@ -35,7 +35,7 @@ export async function POST(request: NextRequest) {
       { status: 401 }
     );
   }
-  if (!canManageWorkspace(context.role)) {
+  if (!canEditCampaigns(context.role)) {
     return NextResponse.json(
       { success: false, error: "Only owners and admins can import campaigns" },
       { status: 403 }

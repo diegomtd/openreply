@@ -37,6 +37,48 @@ beforeEach(() => {
 });
 
 describe("automações pela API de agentes", () => {
+  it("edita o requisito de seguir e os passos de um funil no perfil autorizado", async () => {
+    mockPrisma.automation.findFirst.mockResolvedValue(row({
+      followPromptMessage: null, followPromptButtonLabel: null, requireFollow: false,
+    }));
+    mockPrisma.automation.update.mockResolvedValue(row({ requireFollow: true, stopOnReply: true }));
+    const result = await req("POST", "accounts/acc1/automations/a1/funnel", {
+      requireFollow: true,
+      followPromptMessage: "Me segue para receber o material.",
+      followPromptButtonLabel: "Já segui",
+      steps: [{ message: "Conseguiu acessar?", delayMinutes: 30, condition: "CLICKED" }],
+      stopOnReply: true,
+    });
+
+    expect(result.status).toBe(200);
+    expect(mockPrisma.automation.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: "a1", instagramAccountId: "acc1", workspaceId: "ws1" },
+      data: expect.objectContaining({
+        requireFollow: true,
+        stopOnReply: true,
+        steps: {
+          deleteMany: {},
+          create: [{ order: 1, message: "Conseguiu acessar?", delayMinutes: 30, condition: "CLICKED" }],
+        },
+      }),
+    }));
+  });
+
+  it("limita uma chamada do MCP ao workspace recebido do servidor", async () => {
+    mockPrisma.instagramAccount.findFirst.mockResolvedValue(null);
+    vi.stubEnv("OPENREPLY_AGENT_WORKSPACE_ID", "outra-configuracao");
+    const result = await handleAgentRequest({
+      method: "POST", path: ["accounts", "outra-conta", "automations", "a2", "funnel"],
+      body: { stopOnReply: true }, query: new URLSearchParams(), workspaceId: "ws-mcp",
+    });
+
+    expect(result.status).toBe(404);
+    expect(mockPrisma.instagramAccount.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ workspaceId: "ws-mcp" }),
+    }));
+    expect(mockPrisma.automation.update).not.toHaveBeenCalled();
+  });
+
   it("retorna métricas agregadas apenas da conta e separa direct dos cliques", async () => {
     mockPrisma.automation.findMany.mockResolvedValue([row({ _count: { dmLogs: 2 } })]);
     mockPrisma.dmLog.groupBy.mockResolvedValueOnce([{ automationId: "a1", _count: { _all: 3 } }])

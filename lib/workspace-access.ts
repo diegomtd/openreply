@@ -2,6 +2,8 @@ import type { Workspace, WorkspaceRole } from "@/app/generated/prisma/client";
 import { getCurrentUserId } from "@/lib/auth";
 import { prisma } from "@/lib/db/client";
 import { ensureWorkspaceForUser } from "@/lib/workspace";
+import { canGrantWorkspaceRole } from "@/lib/workspace-permissions";
+export { canGrantWorkspaceRole } from "@/lib/workspace-permissions";
 
 export type WorkspaceContext = {
   userId: string;
@@ -11,7 +13,10 @@ export type WorkspaceContext = {
 };
 
 const ROLE_ORDER: Record<WorkspaceRole, number> = {
+  VIEWER: 0,
   MEMBER: 1,
+  EDITOR: 1,
+  INBOX_AGENT: 1,
   ADMIN: 2,
   OWNER: 3,
 };
@@ -25,6 +30,16 @@ export function hasWorkspaceRole(
 
 export function canManageWorkspace(role: WorkspaceRole) {
   return hasWorkspaceRole(role, "ADMIN");
+}
+
+export function canChangeWorkspaceMember(
+  actor: WorkspaceContext,
+  target: { userId: string; role: WorkspaceRole }
+) {
+  return target.role !== "OWNER" &&
+    target.userId !== actor.workspace.ownerId &&
+    target.userId !== actor.userId &&
+    canGrantWorkspaceRole(actor.role, target.role);
 }
 
 export function canManageBilling(role: WorkspaceRole) {

@@ -93,6 +93,8 @@ export default function ContactsPage() {
   const [tagFilter, setTagFilter] = useState("");
   const [tagDraft, setTagDraft] = useState("");
   const [pendingTags, setPendingTags] = useState<string | null>(null);
+  const [pendingCrm, setPendingCrm] = useState<string | null>(null);
+  const [crmError, setCrmError] = useState("");
 
   const fetchContacts = useCallback(async () => {
     try {
@@ -171,6 +173,24 @@ export default function ContactsPage() {
     }
   }
 
+  async function promote(contact: Contact) {
+    setPendingCrm(contact.id);
+    setCrmError("");
+    try {
+      const result = await fetch("/api/crm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "promote", contactId: contact.id }),
+      });
+      if (!result.ok) throw new Error();
+      window.location.assign("/crm");
+    } catch {
+      setCrmError("Não foi possível adicionar o contato ao CRM.");
+    } finally {
+      setPendingCrm(null);
+    }
+  }
+
   async function toggleMute(contact: Contact) {
     setPendingMute(contact.id);
     try {
@@ -204,6 +224,7 @@ export default function ContactsPage() {
 
   return (
     <div className="space-y-6">
+      {crmError && <p role="alert" className="text-sm text-error">{crmError}</p>}
       <p className="text-sm text-muted">
         Todo mundo que comentou nos seus posts ou te mandou DM, e o que suas
         automações já enviaram para cada um. Silenciar uma pessoa para todas as
@@ -401,6 +422,13 @@ export default function ContactsPage() {
                             className="text-xs text-muted hover:text-foreground disabled:opacity-40"
                           >
                             {contact.optedOut ? "Reativar" : "Silenciar"}
+                          </button>
+                          <button
+                            onClick={() => void promote(contact)}
+                            disabled={pendingCrm === contact.id}
+                            className="whitespace-nowrap text-xs text-accent hover:underline disabled:opacity-40"
+                          >
+                            Abrir no CRM
                           </button>
                         </div>
                       </td>
