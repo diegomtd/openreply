@@ -224,6 +224,14 @@ async function verifyPlatform(ownerEmail: string, ownerPassword: string) {
   await submit(admin, ">Pausar<", { offerId: offer.id, change: "pause" });
   assert.ok(!(await dashboard()).includes(title));
   assert.equal(await prisma.platformAuditEvent.count({ where: { actorUserId: operator.id } }), 10);
+  const auditUrl = "/api/admin/audit/export?actor=" + encodeURIComponent(operator.name!) + "&action=offer.published";
+  assert.equal((await fromBrowser(auditUrl, owner)).status, 404);
+  const csv = await fromBrowser(auditUrl);
+  assert.equal(csv.status, 200);
+  assert.match(csv.headers.get("content-type") ?? "", /^text\/csv/);
+  const rows = await csv.text();
+  assert.ok(rows.includes("offer.published"));
+  assert.ok(!rows.includes("user.suspended"));
   console.log("Admin: autorização, auditoria, revogação de sessão e oferta por workspace conferidas.");
 }
 

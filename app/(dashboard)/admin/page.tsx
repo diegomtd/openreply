@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import type { Prisma } from "@/app/generated/prisma/client";
 import { getCurrentUserId } from "@/lib/auth";
 import { prisma } from "@/lib/db/client";
+import { auditActorLabels, auditSearch, auditWhere } from "@/lib/platform/audit-query";
+import { deliveryIssue, deliveryIssueFilters } from "@/lib/platform/delivery-issues";
 import { WORKSPACE_ROLE_LABELS as roleLabels, WORKSPACE_TEAM_ROLES } from "@/lib/workspace-permissions";
 import { hasPlatformAccess } from "@/lib/platform/access";
 import { readPlatformWorker } from "@/lib/platform/worker";
@@ -37,6 +39,8 @@ const auditLabels: Record<string, string> = {
   "offer.created": "Rascunho de oferta criado",
   "offer.published": "Oferta publicada",
   "offer.paused": "Oferta pausada",
+  "audit.exported": "Auditoria exportada",
+  "instagram.easy.connected": "Instagram conectado pela EasyCoexistence",
 };
 const dmReasons = [
   ["FAILED", "Falha de envio", "Revise a conexão e o erro do provedor antes de tentar novamente."],
@@ -56,7 +60,7 @@ function dateLabel(date: Date | null) {
 export default async function PlatformAdminPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; page?: string; workspace?: string; result?: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const viewer = await getCurrentUserId();
   if (!hasPlatformAccess(viewer)) notFound();
@@ -69,6 +73,10 @@ export default async function PlatformAdminPage({
   const now = new Date();
   const pastDay = new Date(now.getTime() - 24 * 60 * 60 * 1000);
   const workspaceScope = workspaceFilter ? { workspaceId: workspaceFilter } : {};
+  const auditFilters = auditSearch(params);
+  const issues = deliveryIssueFilters.map(([value]) => value);
+  const issueFilter = issues.find((value) => value === params.issue);
+  const hashForAudit = new URLSearchParams(Object.entries(auditFilters).filter(([, value]) => value)).toString();
   const userWhere: Prisma.UserWhereInput = {
     ...(workspaceFilter ? { workspaceMembers: { some: { workspaceId: workspaceFilter } } } : {}),
     ...(q ? {
@@ -80,7 +88,7 @@ export default async function PlatformAdminPage({
   };
   const [
     users, userCount, totalUsers, suspendedUsers, workspaceCount, workspaces, accounts,
-    dmGroups, webhookFailures, recentIncidents, audit, offers, worker, activeCampaigns,
+    dmGroups, webhookFailures, recentIncidents, failedDeliveries, audit, offers, worker, activeCampaigns,
   ] = await Promise.all([
     prisma.user.findMany({
       where: userWhere, orderBy: [{ createdAt: "desc" }, { id: "asc" }],
@@ -113,6 +121,7 @@ export default async function PlatformAdminPage({
       select: {
         id: true, username: true, tokenInvalidAt: true, tokenExpiresAt: true, webhookSubscribed: true,
         workspace: { select: { id: true, name: true } },
+        easyConnection: { select: { lastEventAt: true } },
       },
     }),
     prisma.dmLog.groupBy({
@@ -124,9 +133,20 @@ export default async function PlatformAdminPage({
       orderBy: { createdAt: "desc" }, take: 20,
       select: { id: true, source: true, level: true, createdAt: true, resolvedAt: true, workspace: { select: { name: true } } },
     }),
-    prisma.platformAuditEvent.findMany({
-      where: workspaceScope, orderBy: { createdAt: "desc" }, take: 30,
+    prisma.dmLog.findMany({
+      where: {
+        ...workspaceScope, status: issueFilter ?? "FAILED", updatedAt: { gte: pastDay },
+      },
+      orderBy: { updatedAt: "desc" }, take: 25,
+      select: {
+        id: true, status: true, errorMessage: true, updatedAt: true,
+        automation: { select: { name: true } }, instagramAccount: { select: { username: true } },
+        workspace: { select: { name: true } },
+      },
     }),
+    auditWhere(auditFilters).then((where) => prisma.platformAuditEvent.findMany({
+      where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 50,
+    })),
     prisma.platformOffer.findMany({
       where: workspaceFilter ? { OR: [{ workspaceId: workspaceFilter }, { workspaceId: null }] } : {},
       orderBy: { createdAt: "desc" }, take: 30,
@@ -144,6 +164,7 @@ export default async function PlatformAdminPage({
     where: { offerId: { in: offers.map((offer) => offer.id) }, clickedAt: { not: null } },
     _count: { _all: true },
   }) : [];
+  const operatorNames = await auditActorLabels(audit);
   const clicksByOffer = new Map(offerClicks.map((entry) => [entry.offerId, entry._count._all]));
   const dmCount = (status: string) => dmGroups.find((group) => group.status === status)?._count._all ?? 0;
   const pages = Math.max(1, Math.ceil(userCount / PAGE_SIZE));
@@ -272,14 +293,15 @@ export default async function PlatformAdminPage({
         <h2 className="text-lg font-semibold">Conexões e falhas</h2>
         <ul className="divide-y divide-border text-sm">
           {accounts.map((account) => {
-            const status = account.tokenInvalidAt ? "Token recusado · reconectar"
+            const status = account.easyConnection ? (account.webhookSubscribed ? "EasyCoexistence · webhook ativo" : "EasyCoexistence · webhook pendente")
+              : account.tokenInvalidAt ? "Token recusado · reconectar"
               : account.tokenExpiresAt && account.tokenExpiresAt <= now ? "Token expirado · reconectar"
                 : !account.webhookSubscribed ? "Sem webhook confirmado · revisar assinatura"
                   : "Conectado";
             return (
               <li key={account.id} className="flex flex-wrap justify-between gap-2 py-2">
                 <span>@{account.username} · <Link className="text-accent" href={{ pathname: "/admin", query: { workspace: account.workspace.id }, hash: "conexoes" }}>{account.workspace.name}</Link></span>
-                <span className="text-muted">{status}</span>
+                <span className="text-muted">{status}{account.easyConnection?.lastEventAt && " · " + dateLabel(account.easyConnection.lastEventAt)}</span>
               </li>
             );
           })}
@@ -297,6 +319,25 @@ export default async function PlatformAdminPage({
               <p className="font-medium">{label} · {dmCount(status)}</p><p className="mt-1 text-muted">{advice}</p>
             </li>
           ))}
+        </ul>
+        <h3 className="text-sm font-semibold">Diagnóstico por envio</h3>
+        <form action="/admin#conexoes" className="flex flex-wrap gap-2">
+          <input type="hidden" name="workspace" value={workspaceFilter} />
+          <select name="issue" aria-label="Motivo do envio" className={field} defaultValue={issueFilter ?? "FAILED"}>
+            {deliveryIssueFilters.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+          <button className={button}>Ver registros</button>
+        </form>
+        <ul className="divide-y divide-border text-sm">
+          {failedDeliveries.map((log) => {
+            const issue = deliveryIssue(log.status, log.errorMessage);
+            return <li className="space-y-1 py-2" key={log.id}>
+              <p className="font-medium">{log.automation.name} · @{log.instagramAccount.username} · {log.workspace.name}</p>
+              <p className="text-muted">{issue.stage} · {issue.reason} · {dateLabel(log.updatedAt)}</p>
+              <p className="break-all text-xs text-muted">{log.id}</p>
+            </li>;
+          })}
+          {!failedDeliveries.length && <li className="py-2 text-muted">Nenhum envio neste filtro nas últimas 24 h.</li>}
         </ul>
         <h3 className="text-sm font-semibold">Incidentes recentes</h3>
         <ul className="divide-y divide-border text-sm">
@@ -347,11 +388,21 @@ export default async function PlatformAdminPage({
 
       <section id="auditoria" className="panel scroll-mt-4 rounded-xl p-4 sm:p-6">
         <h2 className="text-lg font-semibold">Auditoria</h2>
+        <form action="/admin#auditoria" className="mt-3 flex flex-wrap items-end gap-2">
+          <input type="hidden" name="workspace" value={auditFilters.workspace} />
+          <label className="grid gap-1 text-sm">Operador<input className={field} name="actor" defaultValue={auditFilters.actor} placeholder="Nome, ID ou e-mail" /></label>
+          <label className="grid gap-1 text-sm">Ação<input className={field} name="action" defaultValue={auditFilters.action} placeholder="Alteração de papel" list="audit-actions" /></label>
+          <datalist id="audit-actions">{Object.entries(auditLabels).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</datalist>
+          <label className="grid gap-1 text-sm">De<input className={field} type="date" name="from" defaultValue={auditFilters.from} /></label>
+          <label className="grid gap-1 text-sm">Até<input className={field} type="date" name="to" defaultValue={auditFilters.to} /></label>
+          <button className={button}>Buscar</button>
+          <a className={button} href={"/api/admin/audit/export" + (hashForAudit ? "?" + hashForAudit : "")}>Exportar CSV</a>
+        </form>
         <ul className="mt-3 divide-y divide-border text-sm">
           {audit.map((entry) => (
             <li key={entry.id} className="break-words py-3">
               <p className="font-medium">{auditLabels[entry.action] ?? entry.action} · {dateLabel(entry.createdAt)}</p>
-              <p className="mt-1 text-xs text-muted">Operador {entry.actorUserId} · Registro {entry.subjectId}{entry.workspaceId && " · Workspace " + entry.workspaceId}{entry.detail && " · " + entry.detail}</p>
+              <p className="mt-1 text-xs text-muted">Operador {operatorNames.get(entry.actorUserId) ?? entry.actorUserId} · Registro {entry.subjectId}{entry.workspaceId && " · Workspace " + entry.workspaceId}{entry.detail && " · " + entry.detail}</p>
             </li>
           ))}
           {!audit.length && <li className="py-3 text-muted">Nenhuma alteração registrada neste filtro.</li>}
