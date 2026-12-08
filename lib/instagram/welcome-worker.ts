@@ -1,4 +1,5 @@
 import { releaseWorkspaceDMReservation, reserveWorkspaceDMSend } from "@/lib/billing/usage";
+import { workspaceFeatureEnabled } from "@/lib/platform/features";
 import { crmWindow } from "@/lib/crm/policy";
 import { Prisma } from "@/app/generated/prisma/client";
 import { prisma } from "@/lib/db/client";
@@ -19,7 +20,7 @@ type Interaction = {
 
 async function welcomeAccount(input: Interaction) {
   const now = new Date();
-  if (!crmWindow(input.inboundAt, now).open) return null;
+  if (!crmWindow(input.inboundAt, now).open || !(await workspaceFeatureEnabled("DIRECT_WELCOME", input.workspaceId))) return null;
   const account = await prisma.instagramAccount.findFirst({
     where: {
       id: input.accountId, workspaceId: input.workspaceId, tokenInvalidAt: null,

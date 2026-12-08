@@ -49,7 +49,8 @@ import { isWindowOpen } from "@/lib/broadcast/window";
 import { getInboundMessageTime } from "@/lib/crm/policy";
 import { WELCOME_REPLY_PREFIX } from "@/lib/instagram/welcome";
 import { answerWelcomeChoice, sendWelcomeMenu } from "@/lib/instagram/welcome-worker";
-import { chooseOpeningVariant } from "@/lib/funnels/opening-experiment";
+import { workspaceFeatureEnabled } from "@/lib/platform/features";
+import { chooseOpeningVariant, openingTestKey } from "@/lib/funnels/opening-experiment";
 import { decideSequenceStep, hasVerifiedConversationWindow } from "@/lib/funnels/sequence";
 import { isTokenDead, markTokenInvalid } from "@/lib/meta/account-health";
 import {
@@ -271,6 +272,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
   };
 
   for (const automation of automations) {
+    if (fromLive && !(await workspaceFeatureEnabled("INSTAGRAM_LIVE", automation.workspaceId))) continue;
     // "Any word" campaigns fire on every comment; otherwise require a keyword hit.
     const matchResult = automation.matchAnyWord
       ? { matched: true, matchedKeyword: null }
@@ -652,7 +654,8 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
 
     try {
       if (useOpeningDm) {
-        const experiment = chooseOpeningVariant(automation, commenterId);
+        const experiment = openingTestKey(automation) && await workspaceFeatureEnabled("OPENING_AB", automation.workspaceId)
+          ? chooseOpeningVariant(automation, commenterId) : null;
         const trackedOpening = experiment ? await prisma.dmLog.update({
           where: { automationId_commentId: { automationId: automation.id, commentId } },
           data: { openingTestKey: experiment.key, openingVariant: experiment.variant },

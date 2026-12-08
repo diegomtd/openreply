@@ -232,6 +232,15 @@ async function verifyPlatform(ownerEmail: string, ownerPassword: string) {
   const rows = await csv.text();
   assert.ok(rows.includes("offer.published"));
   assert.ok(!rows.includes("user.suspended"));
+  const controls = await adminHtml("");
+  await submit(controls, "Salvar liberação", { key: "EASY_INSTAGRAM", state: "on", percent: "0" });
+  await submit(controls, "Salvar acesso do workspace", { key: "EASY_INSTAGRAM", state: "on", workspaceId: main.workspace });
+  const flag = await prisma.platformFeature.findUniqueOrThrow({
+    where: { key: "EASY_INSTAGRAM" }, include: { overrides: true },
+  });
+  assert.equal(flag.percent, 0);
+  assert.equal(flag.overrides[0]?.workspaceId, main.workspace);
+  assert.equal(flag.overrides[0]?.enabled, true);
   console.log("Admin: autorização, auditoria, revogação de sessão e oferta por workspace conferidas.");
 }
 

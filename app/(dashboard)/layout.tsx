@@ -32,7 +32,7 @@ export default async function DashboardLayout({
       select: { id: true, username: true, tokenInvalidAt: true },
     }),
     findDeadAccounts(workspace.id),
-    getActivePlatformOffer(workspace.id),
+    getActivePlatformOffer(workspace.id, session.user.id),
   ]);
 
   return (

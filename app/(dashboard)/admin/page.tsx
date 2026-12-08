@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import type { Prisma } from "@/app/generated/prisma/client";
 import { getCurrentUserId } from "@/lib/auth";
 import { prisma } from "@/lib/db/client";
+import { PLATFORM_FEATURES } from "@/lib/platform/features";
+import { OFFER_AUDIENCES } from "@/lib/platform/offers";
 import { auditActorLabels, auditSearch, auditWhere } from "@/lib/platform/audit-query";
 import { deliveryIssue, deliveryIssueFilters } from "@/lib/platform/delivery-issues";
 import { WORKSPACE_ROLE_LABELS as roleLabels, WORKSPACE_TEAM_ROLES } from "@/lib/workspace-permissions";
@@ -14,6 +16,7 @@ import {
   changePlatformUserName,
   changePlatformUserStatus,
   createPlatformOffer,
+  changePlatformFeature,
 } from "./actions";
 
 const PAGE_SIZE = 20;
@@ -40,6 +43,7 @@ const auditLabels: Record<string, string> = {
   "offer.published": "Oferta publicada",
   "offer.paused": "Oferta pausada",
   "audit.exported": "Auditoria exportada",
+  "feature.changed": "Liberação de recurso alterada",
   "instagram.easy.connected": "Instagram conectado pela EasyCoexistence",
 };
 const dmReasons = [
@@ -88,7 +92,7 @@ export default async function PlatformAdminPage({
   };
   const [
     users, userCount, totalUsers, suspendedUsers, workspaceCount, workspaces, accounts,
-    dmGroups, webhookFailures, recentIncidents, failedDeliveries, audit, offers, worker, activeCampaigns,
+    dmGroups, webhookFailures, recentIncidents, failedDeliveries, audit, offers, worker, activeCampaigns, features,
   ] = await Promise.all([
     prisma.user.findMany({
       where: userWhere, orderBy: [{ createdAt: "desc" }, { id: "asc" }],
@@ -151,21 +155,22 @@ export default async function PlatformAdminPage({
       where: workspaceFilter ? { OR: [{ workspaceId: workspaceFilter }, { workspaceId: null }] } : {},
       orderBy: { createdAt: "desc" }, take: 30,
       select: {
-        id: true, title: true, message: true, startsAt: true, endsAt: true, enabled: true,
+        id: true, title: true, message: true, startsAt: true, endsAt: true, enabled: true, audience: true,
         workspace: { select: { name: true } },
         _count: { select: { activity: true } },
       },
     }),
     readPlatformWorker(),
     prisma.automation.count({ where: { ...workspaceScope, isActive: true } }),
+    prisma.platformFeature.findMany({ include: { overrides: { where: { workspaceId: workspaceFilter } } } }),
   ]);
-  const offerClicks = offers.length ? await prisma.platformOfferActivity.groupBy({
+  const offerActions = offers.length ? await prisma.platformOfferActivity.groupBy({
     by: ["offerId"],
     where: { offerId: { in: offers.map((offer) => offer.id) }, clickedAt: { not: null } },
     _count: { _all: true },
   }) : [];
   const operatorNames = await auditActorLabels(audit);
-  const clicksByOffer = new Map(offerClicks.map((entry) => [entry.offerId, entry._count._all]));
+  const resultsByOffer = new Map(offerActions.map((entry) => [entry.offerId, entry._count]));
   const dmCount = (status: string) => dmGroups.find((group) => group.status === status)?._count._all ?? 0;
   const pages = Math.max(1, Math.ceil(userCount / PAGE_SIZE));
   const pager = (next: number) => ({
@@ -198,7 +203,7 @@ export default async function PlatformAdminPage({
       <header>
         <h1 className="text-2xl font-semibold tracking-tight">Admin do Anzol</h1>
         <nav aria-label="Seções da administração" className="mt-3 flex flex-wrap gap-3 text-sm text-accent">
-          <a href="#usuarios">Usuários</a><a href="#workspaces">Workspaces</a><a href="#conexoes">Conexões e falhas</a><a href="#ofertas">Ofertas</a><a href="#auditoria">Auditoria</a>
+          <a href="#usuarios">Usuários</a><a href="#workspaces">Workspaces</a><a href="#conexoes">Conexões e falhas</a><a href="#ofertas">Ofertas</a><a href="#recursos">Liberação de recursos</a><a href="#auditoria">Auditoria</a>
         </nav>
       </header>
       {result && <p role="status" className="rounded-lg border border-accent/30 bg-accent-soft p-3 text-sm">{result}</p>}
@@ -360,6 +365,11 @@ export default async function PlatformAdminPage({
           <label className="grid gap-1 text-sm">Início · horário de Brasília<input className={field} type="datetime-local" name="startsAt" required /></label>
           <label className="grid gap-1 text-sm">Fim · horário de Brasília<input className={field} type="datetime-local" name="endsAt" required /></label>
           <label className="grid gap-1 text-sm">ID do workspace<input className={field} name="workspaceId" maxLength={150} defaultValue={workspaceFilter} placeholder="Vazio para todos os workspaces" /></label>
+          <label className="grid gap-1 text-sm">Público
+            <select className={field} name="audience">
+              {Object.entries(OFFER_AUDIENCES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            </select>
+          </label>
           <button className="btn-primary justify-self-start">Salvar rascunho</button>
         </form>
         <ul className="divide-y divide-border text-sm">
@@ -368,7 +378,7 @@ export default async function PlatformAdminPage({
               <div className="max-w-xl">
                 <p className="font-medium">{offer.title}</p>
                 <p className="mt-1 text-muted">{offer.message}</p>
-                <p className="mt-1 text-xs text-muted">{offer._count.activity} pessoas alcançadas · {clicksByOffer.get(offer.id) ?? 0} cliques únicos</p>
+                <p className="mt-1 text-xs text-muted">{OFFER_AUDIENCES[offer.audience]} · {offer._count.activity} pessoas alcançadas · {resultsByOffer.get(offer.id)?.clickedAt ?? 0} cliques únicos{offer.audience !== "ALL" && " · " + (resultsByOffer.get(offer.id)?.goalReachedAt ?? 0) + " metas atingidas"}</p>
                 <p className="mt-1 text-xs text-muted">
                   {offer.workspace?.name ?? "Todos os workspaces"} · {dateLabel(offer.startsAt)} – {dateLabel(offer.endsAt)} · {offer.endsAt <= now ? "Encerrada" : !offer.enabled ? "Pausada ou rascunho" : offer.startsAt > now ? "Agendada" : "Em exibição"}
                 </p>
@@ -386,6 +396,36 @@ export default async function PlatformAdminPage({
         </ul>
       </section>
 
+      <section id="recursos" className="panel scroll-mt-4 space-y-4 rounded-xl p-4 sm:p-6">
+        <h2 className="text-lg font-semibold">Liberação de recursos</h2>
+        {Object.entries(PLATFORM_FEATURES).map(([key, label]) => {
+          const feature = features.find((feature) => feature.key === key);
+          const override = feature?.overrides[0];
+          return <div className="grid gap-3 rounded-lg border border-border p-3" key={key}>
+            <p className="text-sm font-medium">{label}</p>
+            <form action={changePlatformFeature} className="flex flex-wrap items-end gap-2">
+              <input type="hidden" name="key" value={key} />
+              <label className="grid gap-1 text-sm">Estado geral
+                <select name="state" className={field} defaultValue={feature?.enabled === false ? "off" : "on"}>
+                  <option value="on">Liberado</option><option value="off">Pausado</option>
+                </select>
+              </label>
+              <label className="grid gap-1 text-sm">% dos workspaces<input name="percent" type="number" min={0} max={100} className={field} required defaultValue={feature?.percent ?? 100} /></label>
+              <button className={button}>Salvar liberação</button>
+            </form>
+            <form action={changePlatformFeature} className="flex flex-wrap items-end gap-2">
+              <input type="hidden" name="key" value={key} />
+              <label className="grid gap-1 text-sm">ID do workspace<input name="workspaceId" className={field} required defaultValue={workspaceFilter} /></label>
+              <label className="grid gap-1 text-sm">Acesso do workspace
+                <select name="state" className={field} defaultValue={!override ? "inherit" : override.enabled ? "on" : "off"}>
+                  <option value="inherit">Usar regra geral</option><option value="on">Liberar</option><option value="off">Bloquear</option>
+                </select>
+              </label>
+              <button className={button}>Salvar acesso do workspace</button>
+            </form>
+          </div>;
+        })}
+      </section>
       <section id="auditoria" className="panel scroll-mt-4 rounded-xl p-4 sm:p-6">
         <h2 className="text-lg font-semibold">Auditoria</h2>
         <form action="/admin#auditoria" className="mt-3 flex flex-wrap items-end gap-2">

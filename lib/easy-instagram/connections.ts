@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/db/client";
 import { encryptToken } from "@/lib/meta/oauth";
+import { workspaceFeatureEnabled } from "@/lib/platform/features";
 import { auditPlatformAction } from "@/lib/platform/audit";
 import {
   existingEasyKey, readEasyConnectSession, readEasyInstagramChannel,
@@ -21,7 +22,8 @@ export function easyCallbackOrigin() {
 export async function canConnectEasyInstagram(workspaceId: string) {
   const explicit = process.env.ANZOL_EASY_WORKSPACES?.trim();
   return Boolean(easyCallbackOrigin() && existingEasyKey() &&
-    (!explicit || explicit.split(",").map((id) => id.trim()).includes(workspaceId)));
+    (!explicit || explicit.split(",").map((id) => id.trim()).includes(workspaceId)) &&
+    await workspaceFeatureEnabled("EASY_INSTAGRAM", workspaceId));
 }
 
 export async function createEasyOnboarding(workspaceId: string, userId: string, origin: string) {

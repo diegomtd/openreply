@@ -110,6 +110,7 @@ model Workspace {
   broadcasts        Broadcast[]
   platformOffers    PlatformOffer[]
   easyConnectSessions EasyInstagramConnectSession[]
+  featureOverrides    PlatformFeatureOverride[]
 
   @@index([ownerId])
 }
@@ -795,6 +796,7 @@ model PlatformOffer {
   startsAt    DateTime
   endsAt      DateTime
   enabled     Boolean   @default(false)
+  audience    PlatformOfferAudience @default(ALL)
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
@@ -810,6 +812,7 @@ model PlatformOfferActivity {
   userId    String
   seenAt    DateTime  @default(now())
   clickedAt DateTime?
+  goalReachedAt DateTime?
 
   offer PlatformOffer @relation(fields: [offerId], references: [id], onDelete: Cascade)
   user  User          @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -857,4 +860,34 @@ model EasyInstagramMessage {
 
   @@id([instagramAccountId, metaId])
   @@index([contactId, sentAt])
+}
+
+
+enum PlatformOfferAudience {
+  ALL
+  NO_PROFILE
+  NO_CAMPAIGN
+  OVERDUE_RETURNS
+}
+
+model PlatformFeature {
+  key      String   @id
+  enabled  Boolean  @default(true)
+  percent  Int      @default(100)
+  updatedAt DateTime @updatedAt
+
+  overrides PlatformFeatureOverride[]
+}
+
+model PlatformFeatureOverride {
+  featureKey  String
+  workspaceId String
+  enabled     Boolean
+  updatedAt   DateTime @updatedAt
+
+  feature   PlatformFeature @relation(fields: [featureKey], references: [key], onDelete: Cascade)
+  workspace Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@id([featureKey, workspaceId])
+  @@index([workspaceId])
 }

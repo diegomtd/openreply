@@ -8,7 +8,7 @@ const noStore = { "Cache-Control": "private, no-store" };
 export async function GET() {
   const context = await getCurrentWorkspaceContext();
   if (!context) return new Response(null, { status: 401, headers: noStore });
-  return Response.json(await getActivePlatformOffer(context.workspaceId), { headers: noStore });
+  return Response.json(await getActivePlatformOffer(context.workspaceId, context.userId), { headers: noStore });
 }
 
 const activity = z.strictObject({
@@ -22,7 +22,7 @@ export async function POST(request: Request) {
   const input = activity.safeParse(await request.json().catch(() => null));
   if (!input.success) return new Response(null, { status: 400, headers: noStore });
 
-  const offer = await getActivePlatformOffer(context.workspaceId);
+  const offer = await getActivePlatformOffer(context.workspaceId, context.userId);
   if (offer?.id !== input.data.offerId) {
     return new Response(null, { status: 404, headers: noStore });
   }

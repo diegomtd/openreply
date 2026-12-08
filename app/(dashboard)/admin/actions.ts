@@ -8,6 +8,7 @@ import { getCurrentUserId } from "@/lib/auth";
 import { prisma } from "@/lib/db/client";
 import { hasPlatformAccess } from "@/lib/platform/access";
 import { auditPlatformAction } from "@/lib/platform/audit";
+import { PLATFORM_FEATURES, type PlatformFeatureKey } from "@/lib/platform/features";
 import { platformOfferInput } from "@/lib/platform/offers";
 
 async function requireOperator() {
@@ -109,13 +110,13 @@ export async function createPlatformOffer(form: FormData) {
   const actorUserId = await requireOperator();
   const input = platformOfferInput.safeParse(Object.fromEntries(form));
   if (!input.success || !input.data.startsAt || !input.data.endsAt) finish("invalid", "ofertas");
-  const { title, message, workspaceId, href, startsAt, endsAt } = input.data;
+  const { title, message, workspaceId, href, startsAt, endsAt, audience } = input.data;
   const created = await prisma.$transaction(async (tx) => {
     if (workspaceId && !(await tx.workspace.findUnique({ where: { id: workspaceId }, select: { id: true } }))) {
       return false;
     }
     const offer = await tx.platformOffer.create({
-      data: { title, message, workspaceId: workspaceId || null, href: href || null, startsAt, endsAt },
+      data: { title, message, workspaceId: workspaceId || null, href: href || null, startsAt, endsAt, audience },
       select: { id: true },
     });
     await auditPlatformAction(tx, {
@@ -157,4 +158,46 @@ export async function changePlatformOfferStatus(form: FormData) {
   });
   revalidatePath("/", "layout");
   finish(changed ? "saved" : "changed", "ofertas");
+}
+
+
+const featureCommand = z.object({
+  key: z.string().refine((key) => Object.hasOwn(PLATFORM_FEATURES, key)),
+  workspaceId: z.string().trim().max(150).default(""),
+  percent: z.coerce.number().int().min(0).max(100).default(100),
+  state: z.enum(["on", "off", "inherit"]),
+});
+
+export async function changePlatformFeature(form: FormData) {
+  const operator = await requireOperator();
+  const input = featureCommand.safeParse(Object.fromEntries(form));
+  if (!input.success) finish("invalid", "recursos");
+  const { workspaceId, percent, state } = input.data;
+  const key = input.data.key as PlatformFeatureKey;
+  const saved = await prisma.$transaction(async (tx) => {
+    if (workspaceId) {
+      const workspace = await tx.workspace.findUnique({ where: { id: workspaceId }, select: { id: true } });
+      if (!workspace) return false;
+      if (state === "inherit") {
+        await tx.platformFeatureOverride.deleteMany({ where: { featureKey: key, workspaceId } });
+      } else {
+        await tx.platformFeature.upsert({ where: { key }, create: { key }, update: {} });
+        await tx.platformFeatureOverride.upsert({
+          where: { featureKey_workspaceId: { featureKey: key, workspaceId } },
+          create: { featureKey: key, workspaceId, enabled: state === "on" },
+          update: { enabled: state === "on" },
+        });
+      }
+    } else {
+      if (state === "inherit") return false;
+      const config = { enabled: state === "on", percent };
+      await tx.platformFeature.upsert({ where: { key }, create: { key, ...config }, update: config });
+    }
+    await auditPlatformAction(tx, {
+      actorUserId: operator, subjectId: key, workspaceId: workspaceId || null,
+      action: "feature.changed", detail: workspaceId ? state : state + " · " + percent + "%",
+    });
+    return true;
+  });
+  finish(saved ? "saved" : "invalid", "recursos");
 }
