@@ -78,7 +78,6 @@ describe("decideSequenceStep", () => {
       })).toEqual({ action: "stop", reason: "window_closed" });
     }
   );
-
 });
 
 describe("FUNNEL_STRATEGIES", () => {
