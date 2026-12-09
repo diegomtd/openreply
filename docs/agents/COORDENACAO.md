@@ -63,6 +63,7 @@ Status: `livre` · `em andamento` · `em revisão` · `feito` · `bloqueado`.
 | T10 | Dica na tela de conectar conta: sair do instagram.com antes de conectar outra conta | — | livre | — | A Meta não tem parâmetro de "forçar login" |
 | T11 | Remover domínio fixo do `cron-entrypoint.sh` (usar `NEXTAUTH_URL`) | Codex | PR em rascunho, revisado | `codex/cron-domain` / [#30](https://github.com/diegomtd/openreply/pull/30) | `sh -n` OK. Na VPS o `anzol-cron` recebe `NEXTAUTH_URL` pelo `anzol.env` |
 | T12 | Limpar branches antigas `claude/project-thread-*` já incorporadas | Diego | livre | — | Só com aprovação do Diego |
+| T13 | Mudança de domínio para `anzol.oceanoazul.tech` (Cloudflare, Traefik, Meta, `anzol.env`, Easy) | Diego | livre | depende de #30 | Passo a passo na auditoria, seção 2.1. Hoje o 307 vem de uma regra do Cloudflare, não do app |
 
 ## Mensagens
 

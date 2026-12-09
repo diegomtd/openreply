@@ -73,7 +73,7 @@ uma nova senha.
    | `ANZOL_MCP_TOKEN` | Chave de leitura do MCP (mín. 32 caracteres aleatórios) | Só se for usar MCP |
    | `ANZOL_MCP_CONTROL_TOKEN` | Chave de operação do MCP (campanhas, Direct) | Opcional |
    | `ANZOL_MCP_WORKSPACE_ID` | Workspace que o MCP enxerga | Com MCP |
-   | `ANZOL_MCP_ORIGIN` | `https://automacao.conteudos.tech` | Com MCP |
+   | `ANZOL_MCP_ORIGIN` | `https://anzol.oceanoazul.tech` (ver 2.1) | Com MCP |
    | `OPENREPLY_AGENT_WORKSPACE_ID` | Prende a Agent API a um workspace | **Sim**: o script reaproveita o `OPENREPLY_AGENT_TOKEN` da Firma/Netuno (ver B2) |
    | `OPENREPLY_AGENT_CAN_ACTIVATE` / `OPENREPLY_AGENT_CAN_PUBLISH` | Libera ativar campanha/publicar via agente | Deixe desligado no começo |
    | `ANZOL_EASY_API_KEY` / `ANZOL_EASY_WORKSPACES` | Integração EasyCoexistence | Só se for usar a Easy |
@@ -102,6 +102,55 @@ uma nova senha.
 
 As correções dos antigos PRs #25 e #26 já estão na `main` (ver B3). Não há
 pré-requisito de merge para esse deploy.
+
+### 2.1 Mudança de domínio para `anzol.oceanoazul.tech`
+
+Hoje (09/12) `anzol.oceanoazul.tech` está no Cloudflare e responde
+**307 → `https://automacao.conteudos.tech`**. Quem gera esse redirecionamento
+é uma regra do próprio Cloudflare: a página do 307 é do Cloudflare, e a
+requisição nem chega à VPS. O domínio antigo aponta direto para a VPS
+(`169.58.190.45`, sem Cloudflare).
+
+O app monta todas as URLs públicas a partir de `NEXTAUTH_URL`:
+
+- retorno do login do Instagram (`/api/instagram/callback`);
+- links rastreados `/r/...` enviados nas DMs;
+- convites, relatórios compartilhados e callback da Easy.
+
+Ordem segura:
+
+1. **Cloudflare (zona oceanoazul.tech):** apagar a regra de redirecionamento
+   `anzol → automacao`. Criar um registro `A anzol → 169.58.190.45`, com
+   proxy e SSL iguais aos de `firma.oceanoazul.tech`, que já roda nessa
+   mesma VPS e Traefik. Se o certificado da origem ainda não existir, use
+   SSL "Full" (não "strict") até o Traefik emitir o dele.
+2. **Traefik na VPS:** em `/etc/easypanel/traefik/config/anzol.yaml`, a
+   regra de host precisa aceitar os **dois** domínios, por exemplo
+   ``Host(`anzol.oceanoazul.tech`) || Host(`automacao.conteudos.tech`)``.
+   Copie o formato de `firma.yaml`.
+3. **Meta (app ConteudOS → Instagram → login comercial):** adicionar a URI de
+   redirecionamento `https://anzol.oceanoazul.tech/api/instagram/callback`
+   **mantendo a antiga**. Atualizar também a URL de callback do webhook
+   (`https://anzol.oceanoazul.tech/api/webhook`), os domínios do app e as
+   URLs de privacidade (`/privacy`), termos (`/terms`) e exclusão de dados
+   (`/data-deletion`). Se o App Review estiver em andamento, confira se a
+   troca não reinicia a análise.
+4. **`/opt/anzol/anzol.env`:** `NEXTAUTH_URL=https://anzol.oceanoazul.tech`
+   e `ANZOL_MCP_ORIGIN=https://anzol.oceanoazul.tech`. Recriar web, worker e
+   cron (no deploy da seção 2). Faça o merge do PR #30 antes, para o cron
+   seguir o `NEXTAUTH_URL`.
+5. **Easy (se usada):** reconfigurar os canais, porque o callback
+   `/api/webhook/easycoexistence/<canal>` foi registrado com o domínio antigo.
+6. **Testar no domínio novo:** login por e-mail, conectar o Instagram, um
+   comentário de teste gerando DM, um link `/r/...` e `/api/health`.
+7. **Só depois:** inverter o redirecionamento. O domínio antigo passa a
+   mandar para o novo (301, preservando caminho e parâmetros). **Nunca
+   desligue o domínio antigo:** links `/r/...` já enviados em DMs e os
+   tokens de webhook antigos continuam apontando para ele.
+
+As sessões são por domínio: todos precisarão entrar de novo no endereço novo.
+Os tokens do Instagram já salvos continuam válidos: eles não dependem do
+domínio.
 
 ---
 
