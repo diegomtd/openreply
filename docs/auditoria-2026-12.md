@@ -12,8 +12,8 @@ Coordenação entre agentes: [`docs/agents/COORDENACAO.md`](agents/COORDENACAO.m
 | Área | Situação |
 | --- | --- |
 | Código na `main` | Saudável: 379 testes passando, typecheck limpo, lint 0 erros, build OK |
-| Produção | **Desatualizada**: ≈ `e1719a7` (03/12), 35 commits atrás. Landing em inglês ("Open-sourced ManyChat") ainda no ar |
-| Segurança | 5 vulnerabilidades críticas e 12 altas em dependências de produção. 2 PRs de correção (#25, #26) parados com conflito |
+| Produção | **Desatualizada**: ≈ `e1719a7` (03/12), 35 commits atrás. Roda em containers Docker avulsos na Contabo, fora dos projetos do EasyPanel |
+| Segurança | 5 vulnerabilidades críticas e 12 altas em dependências de produção |
 | Bugs | Loop de redirecionamento com cookie inválido. Agent API sem escopo de workspace por padrão |
 | MCP | Bem implementado, mas não está no ar, atende só 1 workspace por instalação e usa bearer fixo (não conecta direto no ChatGPT/claude.ai) |
 | Landing nova | Muito melhor que a de produção. Faltam CTA de conversão acima da dobra, prova social e quebra de objeções |
@@ -27,26 +27,45 @@ Coordenação entre agentes: [`docs/agents/COORDENACAO.md`](agents/COORDENACAO.m
 PR #24. Se o Codex tiver mudanças locais **não enviadas** (sem push), elas
 não aparecem para ninguém. Peça a ele para sempre dar push na branch.
 
-**Onde está instalado:** uma VPS própria com **EasyPanel**, com três serviços
-gerados a partir dos Dockerfiles do repositório:
+**Onde está instalado (corrigido em 09/12):** VPS Contabo `vmi3706303`
+(IP `169.58.190.45`, 6 núcleos, 12 GB). O DNS de `automacao.conteudos.tech`
+aponta para ela. O EasyPanel dessa VPS (`http://169.58.190.45:3000`) mostra a
+lista de projetos **vazia**, e isso bate com os scripts de migração do PR #8:
+o Anzol **não é um projeto do EasyPanel**. Ele roda como containers Docker
+avulsos criados por `scripts/migracao/instalar-anzol.sh`. O EasyPanel só
+empresta o roteador HTTPS (Traefik), por meio de um arquivo de rota.
 
-| Serviço EasyPanel | Dockerfile | Função |
-| --- | --- | --- |
-| web | `Dockerfile` | Next.js. Roda `npm run db:migrate && npm start` (as migrações rodam sozinhas ao subir) |
-| worker | `Dockerfile.worker` | Fila BullMQ (envio de DM, retornos, polling) |
-| cron | `Dockerfile.cron` | Chama `/api/cron/*` via `cron-entrypoint.sh` |
+| Peça | Como roda (segundo o script) |
+| --- | --- |
+| Código | `git clone` da `main` em `/opt/anzol/app` |
+| Variáveis | `/opt/anzol/anzol.env` (permissão 600). É aqui que entram as env vars novas |
+| web | container `anzol-web`, imagem `anzol/web` (`Dockerfile`). Roda `npm run db:migrate && npm start`, ou seja, as migrações aplicam sozinhas |
+| worker | container `anzol-worker` (`Dockerfile.worker`) |
+| cron | container `anzol-cron` (`Dockerfile.cron`) |
+| Banco | container `anzol-postgres` (postgres:17), volume `anzol_pg` |
+| Fila | container `anzol-redis` (redis:7), volume `anzol_redis` |
+| HTTPS | `/etc/easypanel/traefik/config/anzol.yaml` → `anzol-web:3000` |
 
-Postgres e Redis estão na mesma VPS. O PR #8 tem scripts de migração de
-Hostinger para Contabo. Confirme no painel do EasyPanel qual provedor está
-ativo hoje (o repositório não tem acesso ao painel).
+Existe um caminho alternativo (`restaurar-contabo.py`) que usa o nome
+`openreply-web`. O primeiro passo do deploy confirma qual dos dois está no ar.
 
-### Passo a passo do deploy
+### Passo a passo do deploy (SSH como root na VPS)
 
-1. **Backup do Postgres** pelo EasyPanel antes de tudo (são 11 migrações
-   novas, todas aditivas, sem DROP/DELETE).
-2. Confirme que o Postgres é versão 12 ou superior (a migração
-   `add_workspace_specialized_roles` usa `ALTER TYPE ... ADD VALUE`).
-3. Variáveis de ambiente novas (em **web e worker**). Os valores nunca vão para o repositório:
+Não há botão "Deploy" no EasyPanel para o Anzol. O deploy é por terminal.
+O acesso é por SSH ou pelo console VNC da Contabo, que pede para definir
+uma nova senha.
+
+1. **Ver o que está rodando:**
+   `docker ps --format '{{.Names}} | {{.Image}} | {{.Status}}'` e
+   `git -C /opt/anzol/app log -1 --oneline`. Esperado hoje: `e1719a7` ou
+   próximo. Se os nomes forem `openreply-*`, adapte os comandos abaixo.
+2. **Backup do Postgres** (não há snapshot nem backup automático contratado
+   na Contabo):
+   `docker exec anzol-postgres pg_dump -U postgres -Fc openreply > /root/anzol-$(date +%F).dump`
+   e copie o arquivo para fora da VPS. São 11 migrações novas, todas
+   aditivas. O Postgres 17 atende o `ALTER TYPE ... ADD VALUE`.
+3. **Variáveis novas** em `/opt/anzol/anzol.env` (`nano`, nunca no
+   repositório):
 
    | Variável | Para quê | Obrigatória? |
    | --- | --- | --- |
@@ -55,25 +74,34 @@ ativo hoje (o repositório não tem acesso ao painel).
    | `ANZOL_MCP_CONTROL_TOKEN` | Chave de operação do MCP (campanhas, Direct) | Opcional |
    | `ANZOL_MCP_WORKSPACE_ID` | Workspace que o MCP enxerga | Com MCP |
    | `ANZOL_MCP_ORIGIN` | `https://automacao.conteudos.tech` | Com MCP |
-   | `OPENREPLY_AGENT_WORKSPACE_ID` | Prende a Agent API a um workspace | **Sim, se `OPENREPLY_AGENT_TOKEN` existir** (ver B2) |
+   | `OPENREPLY_AGENT_WORKSPACE_ID` | Prende a Agent API a um workspace | **Sim**: o script reaproveita o `OPENREPLY_AGENT_TOKEN` da Firma/Netuno (ver B2) |
    | `OPENREPLY_AGENT_CAN_ACTIVATE` / `OPENREPLY_AGENT_CAN_PUBLISH` | Libera ativar campanha/publicar via agente | Deixe desligado no começo |
    | `ANZOL_EASY_API_KEY` / `ANZOL_EASY_WORKSPACES` | Integração EasyCoexistence | Só se for usar a Easy |
 
    Gere chaves com `openssl rand -base64 48`.
-4. No EasyPanel, em cada serviço (web, worker, cron): aba **Overview → Deploy**
-   (ou **Force Rebuild** se suspeitar de cache). **"Restart" não puxa código
-   novo**: ele reinicia o container da versão antiga. Foi por isso que o
-   erro "Unsupported request – method type: get" continuou aparecendo.
+4. **Atualizar e subir:** `bash instalar-anzol.sh` (o script do PR #8, que
+   deve estar na VPS; se não estiver, copie de `scripts/migracao/`). Ele faz
+   `git pull` da `main`, reconstrói as três imagens e recria web, worker e
+   cron com o `anzol.env`. Banco, Redis e chaves são mantidos.
+   Equivalente manual: `git -C /opt/anzol/app pull --ff-only`, depois
+   `docker build` das três imagens e `docker rm -f` + `docker run` dos três
+   containers, com os mesmos parâmetros do script.
+   **Reiniciar o container não puxa código novo.** Foi por isso que o erro
+   "Unsupported request – method type: get" continuou aparecendo.
 5. Verifique:
    - `https://automacao.conteudos.tech/` mostra "Quantas vendas ficaram sem
      resposta no seu Direct?" (e não "Make every comment start the right DM").
    - `/api/health` responde OK.
-   - Logs do web mostram as 11 migrações aplicadas.
+   - `docker logs anzol-web` mostra as 11 migrações aplicadas.
    - Conectar uma conta nova do Instagram completa sem erro.
-6. Ative o **deploy automático** (webhook do GitHub no EasyPanel) apontando
-   para a `main`. Assim produção nunca mais fica 35 commits atrás.
+6. **Deploy sem SSH (próximo passo):** um GitHub Action que, a cada merge na
+   `main`, entra por SSH com uma chave dedicada (secret do GitHub) e roda o
+   script. Ou então migrar o Anzol para um projeto de verdade no EasyPanel,
+   com deploy automático pelo GitHub. Assim produção nunca mais fica 35
+   commits atrás, e nenhum agente precisa de senha.
 
-Recomendação: faça merge do #25 e do #26 **antes** desse deploy (ver seção 3).
+As correções dos antigos PRs #25 e #26 já estão na `main` (ver B3). Não há
+pré-requisito de merge para esse deploy.
 
 ---
 
@@ -97,14 +125,15 @@ for válida. Opcionalmente, ela apaga o cookie inválido.
 todos os clientes. Mitigação imediata: definir a variável em produção.
 Correção definitiva: chaves por workspace (o PR #22 já começou isso).
 
-### B3 — PRs de correção parados
+### B3 — PRs #25 e #26 já incorporados (corrigido em 09/12)
 
-- **#26** (`fix/instagram-followup-window`): só envia retorno se houver
-  interação registrada (janela de 24h da Meta). Tem CI vermelho e conflito.
-  Risco de bloqueio da conta se ficar de fora.
-- **#25** (`fix/require-instagram-account-id`): desconectar exige o ID da
-  conta. Sem isso, a rota cai na conta mais recente e o delete em cascata
-  pode apagar a conta errada.
+O Codex conferiu e eu confirmei: as duas proteções já estão na `main`.
+`app/api/instagram/disconnect/route.ts` exige `instagramAccountId`, e
+`lib/funnels/sequence.ts` só continua com interação registrada dentro da janela de 24h.
+Os conflitos dos PRs antigos vêm da evolução posterior do código. Os testes
+extras do Codex (`codex/instagram-followup-window`) passaram: typecheck,
+lint 0 erros, 382 testes. Os PRs #25 e #26 podem ser fechados sem merge,
+por decisão do Diego.
 
 ### B4 — Dependências vulneráveis (`npm audit --omit=dev`)
 
@@ -399,9 +428,9 @@ construído em público. O formato 1 tem o loop viral mais curto.
 
 ## 10. Ordem recomendada
 
-1. Merge de #25 e #26 (com conflitos resolvidos e CI verde).
+1. Fechar #25 e #26 (já incorporados) e, se quiser, mesclar os testes extras do Codex.
 2. Correção de B1 e atualização de dependências (B4).
-3. Backup → env vars → **Deploy** (não Restart) dos 3 serviços → verificação.
+3. SSH → backup → env vars em `anzol.env` → `instalar-anzol.sh` → verificação.
 4. Ajustes da landing (CTA, prova social, FAQ, oferta) + pixel.
 5. Reel nº 1 ("a demo é o anúncio") rodando no perfil.
 6. Raio-X do Direct e Wrapped semanal.
