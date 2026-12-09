@@ -3,15 +3,21 @@ import Image from "next/image";
 import Link from "next/link";
 import { LandingDemo } from "./landing-demo";
 import { LandingStory } from "./landing-story";
+import { PilotSignup } from "./pilot-signup";
 import styles from "./landing.module.css";
 
 export const metadata: Metadata = {
   title: "Anzol | CRM de vendas no Direct do Instagram",
   description:
-    "Responda comentários no Direct, organize os interessados e acompanhe quem precisa de retorno. Experimente uma campanha na página do Anzol.",
+    "Responda comentários no Direct, acompanhe quem pediu um catálogo ou orçamento e agende retornos. Conheça o piloto do Anzol para Instagram.",
 };
 
 const faq = [
+  {
+    question: "Como o Anzol se conecta ao meu perfil?",
+    answer:
+      "A conexão usa a API oficial da Meta. Você autoriza pelo Instagram, sem informar sua senha ao Anzol. As mensagens seguem as permissões e os limites do Instagram.",
+  },
   {
     question: "Qual conta do Instagram posso conectar?",
     answer:
@@ -25,7 +31,17 @@ const faq = [
   {
     question: "Como funciona o retorno automático?",
     answer:
-      "No piloto, o Anzol verifica a janela do Instagram e o estado da conversa antes de enviar o retorno agendado. Se a janela fechar antes do horário, o retorno fica como tarefa para a equipe.",
+      "O Anzol confere a janela do Instagram antes de enviar um retorno agendado. Se a janela fechar, o retorno fica como tarefa para a equipe. Uma nova mensagem da pessoa abre outra janela de atendimento.",
+  },
+  {
+    question: "Posso atender com minha equipe?",
+    answer:
+      "Sim. Cada conversa no quadro pode ter um responsável. Você pode dar permissões diferentes para quem edita campanhas, atende ou só acompanha os resultados.",
+  },
+  {
+    question: "O que acontece depois que eu me inscrevo?",
+    answer:
+      "A equipe entra em contato pelo e-mail informado para confirmar o acesso e combinar a conexão do primeiro perfil.",
   },
 ];
 
@@ -74,11 +90,11 @@ export default function LandingPage() {
             <p className={styles.eyebrow}>CRM PARA VENDER PELO INSTAGRAM</p>
             <h1 id="hero-title">Quantas vendas ficaram <em>sem resposta</em> no seu Direct?</h1>
             <p className={styles.heroCopy}>
-              Alguém comenta no seu Reel, pede o catálogo e a conversa some. Com o Anzol, ela vira uma oportunidade com origem, responsável e hora de voltar.
+              Alguém pede o catálogo no seu Reel e você só vê no dia seguinte. O Anzol manda a primeira resposta no Direct, organiza os interessados e lembra sua equipe de retomar a conversa.
             </p>
             <div className={styles.actions}>
-              <a className={styles.primary} href="#historia">Veja uma venda acontecer <span aria-hidden="true">↓</span></a>
-              <a className={styles.secondary} href="#simulador">Ir para o simulador</a>
+              <a className={styles.primary} href="#piloto">Quero participar do piloto <span aria-hidden="true">↓</span></a>
+              <a className={styles.secondary} href="#historia">Veja uma venda acontecer</a>
             </div>
           </div>
         </section>
@@ -104,17 +120,16 @@ export default function LandingPage() {
           <div>
             <p className={styles.eyebrow}>PILOTO DO ANZOL</p>
             <h2 id="offer-title">Comece com um perfil.</h2>
-            <p>Para quem já recebe pedidos de catálogo, orçamento ou informações pelo Instagram.</p>
+            <p>Se você já recebe pedidos de catálogo ou orçamento pelo Instagram, inscreva seu perfil para começar.</p>
           </div>
           <div className={styles.offerCard}>
-            <p>Preço proposto para o piloto</p>
             <strong>R$ 99 <small>/ mês por perfil</small></strong>
             <ul>
-              <li>Automação de comentários e respostas no Direct</li>
-              <li>Quadro do CRM com origem e responsável</li>
+              <li>Resposta no Direct a comentários elegíveis</li>
+              <li>Quadro de vendas com a publicação que trouxe cada lead</li>
               <li>Tarefas e mensagens de retorno agendadas</li>
             </ul>
-            <Link className={styles.primary} href="/login">Acessar o Anzol <span aria-hidden="true">↗</span></Link>
+            <PilotSignup />
           </div>
         </section>
 
@@ -132,13 +147,13 @@ export default function LandingPage() {
 
         <section className={styles.cta} aria-labelledby="cta-title">
           <h2 id="cta-title">Use seu próximo Reel para abrir conversas.</h2>
-          <Link className={styles.primary} href="/login">Acessar o Anzol <span aria-hidden="true">↗</span></Link>
+          <a className={styles.primary} href="#piloto">Quero participar do piloto <span aria-hidden="true">↑</span></a>
         </section>
       </main>
 
       <footer className={styles.footer}>
         <Brand />
-        <a href="https://github.com/diegomtd/openreply">Código no GitHub</a>
+        <Link href="/privacy">Privacidade</Link>
       </footer>
     </div>
   );

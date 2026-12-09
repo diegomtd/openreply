@@ -74,6 +74,8 @@ export default async function PlatformAdminPage({
   const workspaceFilter = typeof params.workspace === "string" ? params.workspace.slice(0, 150) : "";
   const requestedPage = Number(params.page);
   const page = Number.isSafeInteger(requestedPage) ? Math.max(1, Math.min(100_000, requestedPage)) : 1;
+  const requestedPilotPage = Number(params.pilotPage);
+  const pilotPage = Number.isSafeInteger(requestedPilotPage) ? Math.max(1, Math.min(100_000, requestedPilotPage)) : 1;
   const now = new Date();
   const pastDay = new Date(now.getTime() - 24 * 60 * 60 * 1000);
   const workspaceScope = workspaceFilter ? { workspaceId: workspaceFilter } : {};
@@ -93,6 +95,7 @@ export default async function PlatformAdminPage({
   const [
     users, userCount, totalUsers, suspendedUsers, workspaceCount, workspaces, accounts,
     dmGroups, webhookFailures, recentIncidents, failedDeliveries, audit, offers, worker, activeCampaigns, features,
+    applications, applicationCount,
   ] = await Promise.all([
     prisma.user.findMany({
       where: userWhere, orderBy: [{ createdAt: "desc" }, { id: "asc" }],
@@ -163,6 +166,12 @@ export default async function PlatformAdminPage({
     readPlatformWorker(),
     prisma.automation.count({ where: { ...workspaceScope, isActive: true } }),
     prisma.platformFeature.findMany({ include: { overrides: { where: { workspaceId: workspaceFilter } } } }),
+    prisma.pilotApplication.findMany({
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      skip: (pilotPage - 1) * PAGE_SIZE,
+      take: PAGE_SIZE,
+    }),
+    prisma.pilotApplication.count(),
   ]);
   const offerActions = offers.length ? await prisma.platformOfferActivity.groupBy({
     by: ["offerId"],
@@ -177,6 +186,12 @@ export default async function PlatformAdminPage({
     pathname: "/admin",
     query: { ...(q ? { q } : {}), ...(workspaceFilter ? { workspace: workspaceFilter } : {}), page: next },
     hash: "usuarios",
+  });
+  const pilotPages = Math.max(1, Math.ceil(applicationCount / PAGE_SIZE));
+  const pilotPager = (next: number) => ({
+    pathname: "/admin",
+    query: { q: q || undefined, workspace: workspaceFilter || undefined, page, pilotPage: next },
+    hash: "inscricoes-piloto",
   });
   const result = typeof params.result === "string" ? statuses[params.result] : null;
   const kpis = [
@@ -203,7 +218,7 @@ export default async function PlatformAdminPage({
       <header>
         <h1 className="text-2xl font-semibold tracking-tight">Admin do Anzol</h1>
         <nav aria-label="Seções da administração" className="mt-3 flex flex-wrap gap-3 text-sm text-accent">
-          <a href="#usuarios">Usuários</a><a href="#workspaces">Workspaces</a><a href="#conexoes">Conexões e falhas</a><a href="#ofertas">Ofertas</a><a href="#recursos">Liberação de recursos</a><a href="#auditoria">Auditoria</a>
+          <a href="#usuarios">Usuários</a><a href="#workspaces">Workspaces</a><a href="#conexoes">Conexões e falhas</a><a href="#ofertas">Ofertas</a><a href="#inscricoes-piloto">Inscrições do piloto</a><a href="#recursos">Liberação de recursos</a><a href="#auditoria">Auditoria</a>
         </nav>
       </header>
       {result && <p role="status" className="rounded-lg border border-accent/30 bg-accent-soft p-3 text-sm">{result}</p>}
@@ -216,6 +231,32 @@ export default async function PlatformAdminPage({
           </div>
         ))}
       </dl>
+
+      <section id="inscricoes-piloto" className="panel scroll-mt-4 space-y-3 rounded-xl p-4 sm:p-6">
+        <div>
+          <h2 className="text-lg font-semibold">Inscrições do piloto</h2>
+          <p className="text-sm text-muted">Total de inscrições na página de vendas · {applicationCount}</p>
+        </div>
+        <ul className="divide-y divide-border text-sm">
+          {applications.map((item) => (
+            <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+              <div className="min-w-0 break-words">
+                <p className="font-medium">@{item.instagramUsername}</p>
+                <a className="text-accent hover:underline" href={`mailto:${item.email}`}>{item.email}</a>
+              </div>
+              <time className="text-xs text-muted" dateTime={item.createdAt.toISOString()}>{dateLabel(item.createdAt)}</time>
+            </li>
+          ))}
+          {!applications.length && <li className="py-3 text-muted">Nenhuma inscrição nesta página.</li>}
+        </ul>
+        {(pilotPage > 1 || pilotPages > 1) && (
+          <nav aria-label="Páginas de inscrições" className="flex flex-wrap items-center gap-3 text-sm">
+            {pilotPage > 1 && <Link className={button} href={pilotPager(Math.min(pilotPage - 1, pilotPages))}>Anterior</Link>}
+            <span>Página {pilotPage} de {pilotPages}</span>
+            {pilotPage < pilotPages && <Link className={button} href={pilotPager(pilotPage + 1)}>Próxima</Link>}
+          </nav>
+        )}
+      </section>
 
       <section id="usuarios" className="panel scroll-mt-4 space-y-4 rounded-xl p-4 sm:p-6">
         <h2 className="text-lg font-semibold">Usuários</h2>
