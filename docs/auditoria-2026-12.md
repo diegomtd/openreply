@@ -117,7 +117,9 @@ O app monta todas as URLs públicas a partir de `NEXTAUTH_URL`:
 - links rastreados `/r/...` enviados nas DMs;
 - convites, relatórios compartilhados e callback da Easy.
 
-Ordem segura:
+Ordem segura. Os passos na VPS estão automatizados em `scripts/dominio-anzol.sh`
+(`rota`, `trocar`, `conferir`). Ele não altera a rota atual e faz backup antes de trocar.
+
 
 1. **Cloudflare (zona oceanoazul.tech):** apagar a regra de redirecionamento
    `anzol → automacao`. Criar um registro `A anzol → 169.58.190.45`, com
