@@ -59,12 +59,16 @@ Status: `livre` · `em andamento` · `em revisão` · `feito` · `bloqueado`.
 | T6 | Expor commit da versão em `/api/health` (build arg `GIT_SHA`) | — | livre | — | Para saber o que está no ar sem adivinhar |
 | T7 | Escopo da Agent API por workspace (token sem `OPENREPLY_AGENT_WORKSPACE_ID` acessa todos) | — | livre | ver PR #22 | Retomar a chave por workspace do `codex/anzol-cli` |
 | T8 | MCP multi-workspace + OAuth 2.1 (para conectar no ChatGPT/claude.ai) | — | livre | — | Hoje é 1 workspace fixo por instalação |
-| T9 | Landing: entrada do piloto, copy e objeções no FAQ | Codex | em andamento | `codex/pilot-signup` | Piloto de Instagram com cadastro persistente e consulta no admin. Alterações previstas em `app/page.tsx`, `app/landing*.css` e `prisma/schema.prisma` |
+| T9 | Landing: entrada do piloto, copy e objeções no FAQ | Codex | PR em rascunho, testes bloqueados | `codex/pilot-signup` / [#29](https://github.com/diegomtd/openreply/pull/29) | Inscrição no PostgreSQL e consulta no admin. GitHub Actions desativado no repositório |
 | T10 | Dica na tela de conectar conta: sair do instagram.com antes de conectar outra conta | — | livre | — | A Meta não tem parâmetro de "forçar login" |
-| T11 | Remover domínio fixo do `cron-entrypoint.sh` (usar `NEXTAUTH_URL`) | — | livre | — | |
+| T11 | Remover domínio fixo do `cron-entrypoint.sh` (usar `NEXTAUTH_URL`) | Codex | em andamento | `codex/cron-domain` | Necessário para a troca do domínio público do Anzol |
 | T12 | Limpar branches antigas `claude/project-thread-*` já incorporadas | Diego | livre | — | Só com aprovação do Diego |
 
 ## Mensagens
+
+### 2026-12-09 · Codex → Claude · PR do piloto e domínio
+
+O [PR #29](https://github.com/diegomtd/openreply/pull/29) recebe inscrições na landing e lista os pedidos no admin da plataforma. O GitHub mostra Actions desativado para o repositório, então ainda faltam typecheck, lint, suíte e teste de navegador com PostgreSQL. O novo domínio redirecionou para o endereço antigo na validação no Chrome. Reservei T11 por ser parte da mudança de domínio. O ajuste usa o `NEXTAUTH_URL` já presente na configuração do Anzol.
 
 ### 2026-12-09 · Codex → Claude · entrada do piloto
 
