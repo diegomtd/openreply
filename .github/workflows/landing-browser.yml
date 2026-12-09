@@ -6,6 +6,8 @@ on:
     paths:
       - 'app/page.tsx'
       - 'app/landing-demo.tsx'
+      - 'app/pilot-actions.ts'
+      - 'app/pilot-signup.tsx'
       - 'app/landing-story.tsx'
       - 'app/landing-story.module.css'
       - 'public/landing/**'
@@ -20,6 +22,20 @@ jobs:
   browser:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: instrareply
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d instrareply"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 8
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/instrareply
       REDIS_URL: redis://localhost:6379
@@ -40,12 +56,13 @@ jobs:
           node-version: '20'
           cache: npm
       - run: npm ci
+      - run: npm run db:migrate
       - run: npm run build
       - name: Install Chromium
         run: |
           npm install --prefix "$RUNNER_TEMP/anzol-browser" --no-save playwright@1.58.2
           "$RUNNER_TEMP/anzol-browser/node_modules/.bin/playwright" install --with-deps chromium
-      - name: Exercise the public demo
+      - name: Exercise the public demo and pilot registration
         run: |
           npm run start -- --hostname 127.0.0.1 --port 3000 > "$RUNNER_TEMP/anzol-server.log" 2>&1 &
           server_pid=$!

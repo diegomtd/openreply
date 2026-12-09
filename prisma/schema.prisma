@@ -896,3 +896,13 @@ model PlatformFeatureOverride {
   @@id([featureKey, workspaceId])
   @@index([workspaceId])
 }
+
+model PilotApplication {
+  id                String   @id @default(cuid())
+  email             String
+  instagramUsername String
+  createdAt         DateTime @default(now())
+
+  @@unique([email, instagramUsername])
+  @@index([createdAt, id])
+}

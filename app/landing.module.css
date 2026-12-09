@@ -103,7 +103,7 @@
   text-wrap: balance;
 }
 .hero h1 {
-  max-width: 11.5ch;
+  max-width: 13ch;
   font-size: clamp(58px, 6.8vw, 102px);
   text-wrap: initial;
 }
@@ -311,9 +311,9 @@
 @media (max-width: 680px) {
   .hero {
     align-items: start;
-    min-height: max(610px, min(710px, 85svh));
+    min-height: clamp(530px, 74svh, 660px);
   }
-  .heroInner { padding-block: 38px clamp(156px, 27vw, 206px); }
+  .heroInner { padding-block: 38px clamp(116px, 27vw, 164px); }
   .heroArt img { object-position: center 70%; }
   .hero::after {
     background: linear-gradient(135deg, #081c1bf7 1%, #082221d8 39%, #08222175 64%, transparent 86%),
@@ -378,6 +378,30 @@
 .offerCard small { font-size: 13px; letter-spacing: 0; font-weight: 600; }
 .offerCard ul { list-style: disc; padding-left: 19px; margin: 9px 0 19px; font-size: 14px; }
 .offerCard li + li { margin-top: 5px; }
+.pilotSignup {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.pilotSignup form, .pilotSignup label { display: grid; gap: 6px; }
+.pilotSignup form { gap: 12px; }
+.pilotSignup label { font-size: 14px; font-weight: 700; }
+.pilotSignup input {
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid #9daf9f;
+  border-radius: 6px;
+  background: #fcfdfb;
+  color: var(--ink);
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 400;
+}
+.pilotSignup button { justify-self: start; }
+.pilotSignup button:disabled { cursor: wait; opacity: .65; }
+.offerCard .pilotStatus:not(:empty) { margin-top: 10px; font-weight: 700; color: var(--green); }
+.offerCard .pilotStatus[data-error="true"] { color: #9b3025; }
 @media (max-width: 800px) {
   .offer {
     width: calc(100% - 36px);
