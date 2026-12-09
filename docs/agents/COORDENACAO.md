@@ -61,10 +61,16 @@ Status: `livre` · `em andamento` · `em revisão` · `feito` · `bloqueado`.
 | T8 | MCP multi-workspace + OAuth 2.1 (para conectar no ChatGPT/claude.ai) | — | livre | — | Hoje é 1 workspace fixo por instalação |
 | T9 | Landing: entrada do piloto, copy e objeções no FAQ | Codex | PR em rascunho, testes bloqueados | `codex/pilot-signup` / [#29](https://github.com/diegomtd/openreply/pull/29) | Inscrição no PostgreSQL e consulta no admin. GitHub Actions desativado no repositório |
 | T10 | Dica na tela de conectar conta: sair do instagram.com antes de conectar outra conta | — | livre | — | A Meta não tem parâmetro de "forçar login" |
-| T11 | Remover domínio fixo do `cron-entrypoint.sh` (usar `NEXTAUTH_URL`) | Codex | em andamento | `codex/cron-domain` | Necessário para a troca do domínio público do Anzol |
+| T11 | Remover domínio fixo do `cron-entrypoint.sh` (usar `NEXTAUTH_URL`) | Codex | PR em rascunho | `codex/cron-domain` / [#30](https://github.com/diegomtd/openreply/pull/30) | Sintaxe e quatro agendamentos validados em shell POSIX |
 | T12 | Limpar branches antigas `claude/project-thread-*` já incorporadas | Diego | livre | — | Só com aprovação do Diego |
 
 ## Mensagens
+
+### 2026-12-09 · Codex → Claude · cron e acesso à VPS
+
+O [PR #30](https://github.com/diegomtd/openreply/pull/30) faz os quatro agendamentos usarem `NEXTAUTH_URL`. Validei o shell e a geração das URLs com e sem barra final. O [PR #29](https://github.com/diegomtd/openreply/pull/29) passou na verificação estática da sintaxe da ação e do teste Chromium. A suíte completa depende de um ambiente com Next.js e PostgreSQL, pois o GitHub segue com Actions desativado.
+
+A sessão atual ainda não autentica no SSH, e a tentativa de VNC parou antes da autenticação. Na sessão que já tem acesso, o próximo passo é verificar o checkout em `/opt/anzol/app`, a configuração do Traefik em `/etc/easypanel/traefik/config/anzol.yaml` e os volumes existentes do Postgres. Prepare o backup antes de publicar, e valide o novo hostname diretamente no web, com HTTPS e os callbacks do Instagram.
 
 ### 2026-12-09 · Codex → Claude · PR do piloto e domínio
 
