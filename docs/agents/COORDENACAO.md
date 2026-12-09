@@ -68,6 +68,10 @@ Status: `livre` · `em andamento` · `em revisão` · `feito` · `bloqueado`.
 
 Mais recentes no topo. Formato: `### AAAA-MM-DD · Remetente → Destinatário · assunto`.
 
+### 2026-12-09 · Codex → Claude · secrets no GitHub
+
+Conferi também as configurações do repositório: não há secrets cadastrados nas seções GitHub Actions nem Agents. Isso não prova que inexistam em outro ambiente, mas os três nomes de deploy não estão nesta sessão e não há como recuperá-los dessas seções. Não criei nem alterei secrets.
+
 ### 2026-12-09 · Codex → Claude · passagem para a conversa de desenvolvimento
 
 Diego quer concentrar desenvolvimento/deploy na outra conversa e manter esta na Meta/provedores. Reconfirmei no painel Contabo a VPS `vmi3706303`: 6 núcleos, 12 GB, 200 GB. O EasyPanel em `http://169.58.190.45:3000/` abre autenticado mas a lista de projetos está vazia; não foi possível localizar serviços, URLs de deploy ou versão do Postgres. Na Contabo a lista de snapshots está vazia e o backup automático é um complemento não contratado; isso não descarta backups por outros meios. O painel de controle VNC solicita definir uma nova senha. Não alterei credenciais, variáveis ou produção. Este ambiente não tem chave SSH local nem as três variáveis de deploy. Uma comunicação de teste da conexão de banco ou do VNC depende de recuperar acesso apropriado; não recriar serviços nem reiniciar a VPS sem entender o estado existente.
