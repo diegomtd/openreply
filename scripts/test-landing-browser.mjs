@@ -115,8 +115,12 @@ try {
 
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false,
       "A página não deve produzir rolagem horizontal em " + width + "px.");
-    await page.getByRole("heading", { name: "Comece com um perfil." }).waitFor();
+    await page.getByRole("heading", { name: "Escolha o plano para seu Direct." }).waitFor();
+    for (const name of ["Essencial", "Vendas", "Operação"]) {
+      await page.getByRole("heading", { name, exact: true }).waitFor();
+    }
     const pilot = page.getByRole("form", { name: "Inscrição no piloto" });
+    await pilot.getByLabel("Plano de interesse").selectOption(width === 390 ? "ESSENCIAL" : "VENDAS");
     const email = pilot.getByLabel("E-mail para contato");
     const profile = pilot.getByLabel("Seu perfil no Instagram");
     const submit = pilot.getByRole("button", { name: "Enviar inscrição" });
@@ -139,9 +143,9 @@ try {
   const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
   try {
     const { rows } = await pool.query(
-      'SELECT "email", "instagramUsername" FROM "PilotApplication"',
+      'SELECT "email", "instagramUsername", "requestedPlan" FROM "PilotApplication"',
     );
-    assert.deepEqual(rows, [{ email: pilotEmail, instagramUsername: pilotUsername }]);
+    assert.deepEqual(rows, [{ email: pilotEmail, instagramUsername: pilotUsername, requestedPlan: "VENDAS" }]);
     console.log("Inscrição no piloto persistida, normalizada e sem duplicidade após três envios.");
   } finally {
     await pool.end();

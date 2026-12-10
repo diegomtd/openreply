@@ -4,6 +4,7 @@ import Link from "next/link";
 import { LandingDemo } from "./landing-demo";
 import { LandingStory } from "./landing-story";
 import { PilotSignup } from "./pilot-signup";
+import { pilotPlans } from "@/lib/billing/plans";
 import styles from "./landing.module.css";
 
 export const metadata: Metadata = {
@@ -39,6 +40,16 @@ const faq = [
       "Sim. Cada conversa no quadro pode ter um responsável. Você pode dar permissões diferentes para quem edita campanhas, atende ou só acompanha os resultados.",
   },
   {
+    question: "A automação consome tokens de IA a cada mensagem?",
+    answer:
+      "Os fluxos usam as regras e os textos que você aprovou. Cada envio do Anzol roda pela API do canal, sem consumir tokens de IA. O uso do ChatGPT na criação segue o plano do próprio ChatGPT.",
+  },
+  {
+    question: "Como vai funcionar o WhatsApp no plano Operação?",
+    answer:
+      "A integração está em preparação. A ideia é manter o mesmo número elegível no app WhatsApp Business e no CRM usando a API oficial. A Meta pode cobrar pelas mensagens da API conforme a categoria e o país.",
+  },
+  {
     question: "O que acontece depois que eu me inscrevo?",
     answer:
       "A equipe entra em contato pelo e-mail informado para confirmar o acesso e combinar a conexão do primeiro perfil.",
@@ -66,7 +77,7 @@ export default function LandingPage() {
           <nav aria-label="Página de vendas" className={styles.navLinks}>
             <a href="#historia">Como funciona</a>
             <a href="#simulador">Simulador</a>
-            <a href="#piloto">Piloto</a>
+            <a href="#piloto">Planos</a>
           </nav>
           <Link className={styles.login} href="/login">Entrar</Link>
         </div>
@@ -116,21 +127,45 @@ export default function LandingPage() {
           </div>
         </section>
 
-        <section className={styles.offer} id="piloto" aria-labelledby="offer-title">
+        <section className={styles.pilot} aria-labelledby="strategy-title">
           <div>
-            <p className={styles.eyebrow}>PILOTO DO ANZOL</p>
-            <h2 id="offer-title">Comece com um perfil.</h2>
-            <p>Se você já recebe pedidos de catálogo ou orçamento pelo Instagram, inscreva seu perfil para começar.</p>
+            <h2 id="strategy-title">Descreva seu negócio. Saia com a primeira campanha.</h2>
+            <p>O ChatGPT pergunta o que você vende, quem compra e o que a pessoa deve receber. Você revisa a copy, importa o rascunho no Anzol e escolhe quando ativar.</p>
           </div>
-          <div className={styles.offerCard}>
-            <strong>R$ 99 <small>/ mês por perfil</small></strong>
-            <ul>
-              <li>Resposta no Direct a comentários elegíveis</li>
-              <li>Quadro de vendas com a publicação que trouxe cada lead</li>
-              <li>Tarefas e mensagens de retorno agendadas</li>
-            </ul>
+          <div className={styles.pilotDetails}>
+            <div><strong>Uma campanha com a sua voz</strong><span>Use exemplos reais do seu atendimento para escrever a mensagem e escolher a palavra-chave.</span></div>
+            <div><strong>Disparos sem tokens de IA</strong><span>O Anzol roda o fluxo salvo e envia o texto aprovado pela API oficial.</span></div>
+            <div><strong>O que acontece depois do link</strong><span>Veja qual Reel trouxe a conversa, quem cuida dela e quando a equipe precisa voltar.</span></div>
+          </div>
+        </section>
+
+        <section className={styles.plans} id="piloto" aria-labelledby="offer-title">
+          <div className={styles.plansHeading}>
+            <h2 id="offer-title">Escolha o plano para seu Direct.</h2>
+            <p>Comece com o perfil profissional que já recebe perguntas de clientes.</p>
+          </div>
+          <div className={styles.planGrid}>
+            {pilotPlans.map((plan) => (
+              <article className={styles.offerCard} key={plan.id}>
+                <h3>{plan.name}</h3>
+                {plan.comingSoon && <p>Em preparação</p>}
+                <strong>R$ {plan.monthlyPrice} <small>{plan.comingSoon ? "/ mês, valor previsto" : "/ mês por perfil"}</small></strong>
+                <p>{plan.description}</p>
+                <ul>{plan.features.map((feature) => <li key={feature}>{feature}</li>)}</ul>
+                {plan.comingSoon && <p>Tarifas aplicáveis da Meta são cobradas à parte.</p>}
+              </article>
+            ))}
+          </div>
+          <div className={styles.signupCard}>
+            <div>
+              <h3>Inscreva seu perfil</h3>
+              <p>Selecione o plano e informe seu perfil. A equipe fala com você para combinar os próximos passos.</p>
+            </div>
             <PilotSignup />
           </div>
+          <p className={styles.comparison}>
+            A <a href="https://thezio.co/">theZio</a> já automatiza o envio do link no Direct. O Anzol acompanha também o que vem depois, com origem por publicação, etapa da venda, responsável e próximo retorno.
+          </p>
         </section>
 
         <section className={styles.faq} id="perguntas" aria-labelledby="faq-title">

@@ -13,3 +13,11 @@ O Anzol abre um link da Partner API em **Configurações → Instagram via EasyC
 O MCP oferece **instagram_easy_consultar** e **instagram_easy_operar**, com acesso ao workspace da credencial. Use os controles de ativação e publicação do servidor para permitir que um agente execute essas operações.
 
 A conexão direta da Meta oferece o fluxo de Live e os botões de template usados na liberação de bônus. O encaminhamento da EasyCoexistence cobre mensagens, comentários e menções. A documentação do provedor está em [Partner API](https://easycoexistence.com/docs/partner-api), [Inbox](https://easycoexistence.com/docs/platforms/instagram-inbox-api) e [Automações](https://easycoexistence.com/docs/api/automations).
+
+## Campanha guiada com o ChatGPT
+
+Em **Configurações → Instagram via EasyCoexistence → Criar com o ChatGPT**, copie o prompt, responda às perguntas na conversa e confirme a estratégia. Cole o bloco JSON no Anzol. A revisão mostra o perfil selecionado, palavras-chave, mensagens, publicação e retorno. O rascunho é salvo pausado. Ative somente depois da revisão.
+
+O **Essencial** usa palavras-chave em comentários e no Direct. O **Vendas** também permite boas-vindas no primeiro Direct, menu de opções e lembretes em fluxos que começam por mensagem. O operador registra o plano em **Admin → Workspaces**. A inscrição na página indica interesse. O plano **Operação** tem lista de interesse para a futura API oficial do WhatsApp Business com coexistência.
+
+O ChatGPT ajuda a montar as mensagens e o gatilho. Os fluxos criados no Anzol executam passos de texto, escolha e espera na API. Cada disparo desse fluxo segue o texto já aprovado, sem chamadas a um modelo de IA.

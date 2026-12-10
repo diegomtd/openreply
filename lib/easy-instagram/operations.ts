@@ -1,43 +1,14 @@
 import { z } from "zod";
 import { prisma } from "@/lib/db/client";
+import { allowsAdvancedInstagram } from "@/lib/billing/plans";
+import { easyAutomationDraft, isEssentialDraft, textMessage } from "./campaign-draft";
+export { easyAutomationDraft } from "./campaign-draft";
 import { canConnectEasyInstagram } from "./connections";
 import { easyRequest, EasyInstagramError } from "./client";
 
 const id = z.string().trim().min(1).max(160);
 const remoteId = z.string().regex(/^[a-zA-Z0-9_-]{1,150}$/);
 const instant = z.iso.datetime({ offset: true });
-const textMessage = z.string().trim().min(1).max(1000)
-  .refine((text) => new TextEncoder().encode(text).length <= 1000, "Use até 1.000 bytes de texto.");
-const keywords = z.array(z.string().trim().min(1).max(50)).min(1).max(10);
-const menu = z.array(z.strictObject({
-  label: z.string().trim().min(1).max(20),
-  reply: textMessage,
-})).min(1).max(3).refine((items) =>
-  new Set(items.map(({ label }) => label.toLowerCase())).size === items.length, "Use nomes distintos.");
-
-const comment = z.strictObject({
-  trigger: z.literal("comment"),
-  keywords,
-  postId: z.string().regex(/^\d{1,40}$/).optional(),
-  publicReply: textMessage.optional(),
-});
-const direct = z.strictObject({
-  trigger: z.literal("direct"),
-  keywords,
-  followUp: z.strictObject({ minutes: z.number().int().min(1).max(1435), text: textMessage }).optional(),
-});
-const first = z.strictObject({
-  trigger: z.literal("first"),
-  choices: menu.optional(),
-  followUp: z.strictObject({ minutes: z.number().int().min(1).max(1435), text: textMessage }).optional(),
-});
-
-export const easyAutomationDraft = z.strictObject({
-  name: z.string().trim().min(1).max(100),
-  message: textMessage,
-  flow: z.discriminatedUnion("trigger", [comment, direct, first]),
-});
-
 const publicMedia = z.url().max(1500).refine((value) => {
   const url = new URL(value);
   return url.protocol === "https:" && !url.username && !url.password;
@@ -95,7 +66,7 @@ export function toEasyAutomation({ name, message, flow }: z.infer<typeof easyAut
 }
 
 export async function easyWorkspaceStatus(workspaceId: string) {
-  const [connections, available] = await Promise.all([
+  const [connections, available, workspace] = await Promise.all([
     prisma.easyInstagramChannel.findMany({
       where: { account: { workspaceId } },
       select: {
@@ -105,20 +76,39 @@ export async function easyWorkspaceStatus(workspaceId: string) {
       orderBy: { account: { connectedAt: "desc" } },
     }),
     canConnectEasyInstagram(workspaceId),
+    prisma.workspace.findUnique({ where: { id: workspaceId }, select: { commercialPlan: true } }),
   ]);
-  return { available, connections: connections.map(({ account, lastEventAt }) => ({ ...account, lastEventAt })) };
+  return {
+    available,
+    plan: workspace?.commercialPlan ?? null,
+    connections: connections.map(({ account, lastEventAt }) => ({ ...account, lastEventAt })),
+  };
 }
 
 async function channelFor(workspaceId: string, id: string) {
   return prisma.easyInstagramChannel.findFirst({
     where: { account: { id, workspaceId } },
-    select: { id: true },
+    select: { id: true, account: { select: { workspace: { select: { commercialPlan: true } } } } },
   });
 }
 
 const automationRow = z.object({
   id: remoteId, channel_id: remoteId, name: z.string(), enabled: z.boolean(), status: z.string().optional(),
 });
+const automationDetails = automationRow.extend({
+  trigger: z.object({ type: z.string(), match: z.string().optional() }).optional(),
+  steps: z.array(z.object({ type: z.string() })).optional(),
+});
+
+function isEssentialAutomation(automation: z.infer<typeof automationDetails>) {
+  return automation.trigger?.match === "keyword"
+    && ["comment_received", "dm_received"].includes(automation.trigger.type)
+    && Boolean(automation.steps?.length)
+    && automation.steps?.every(({ type }) => type === "reply_text" || type === "reply_comment");
+}
+
+const advancedPlanRequired = "Os retornos automáticos e as boas-vindas no primeiro Direct estão no plano Vendas.";
+
 const postRow = z.object({
   id: remoteId, status: z.string(), text: z.string().nullable().optional(),
   publish_at: z.string().nullable().optional(),
@@ -163,16 +153,25 @@ export async function operateEasyWorkspaceAccount(
     return result({ error: "As operações da EasyCoexistence estão desabilitadas neste workspace." }, 403);
   }
   const base = "/channels/" + channel.id;
+  const advanced = allowsAdvancedInstagram(channel.account.workspace.commercialPlan);
   try {
     switch (command.action) {
       case "draft":
+        if (!advanced && !isEssentialDraft(command.draft)) return result({ error: advancedPlanRequired }, 403);
         return result(automationRow.parse(await easyRequest(base + "/automations", "POST", toEasyAutomation(command.draft))), 201);
       case "status":
       case "test": {
         const path = "/automations/" + command.automationId;
-        const before = automationRow.parse(await easyRequest(path));
+        const raw = await easyRequest(path);
+        const before = automationRow.parse(raw);
         if (before.channel_id !== channel.id) return result({ error: "Campanha indisponível." }, 404);
         if (command.action === "status") {
+          if (command.enabled && !advanced) {
+            const details = automationDetails.safeParse(raw);
+            if (!details.success || !isEssentialAutomation(details.data)) {
+              return result({ error: "O Essencial ativa campanhas de palavra-chave com respostas de texto. Confira o fluxo ou selecione o plano Vendas." }, 403);
+            }
+          }
           return result(automationRow.parse(await easyRequest(path, "PATCH", { enabled: command.enabled })));
         }
         return result(await easyRequest(path + "/test", "POST", { text: command.message }));

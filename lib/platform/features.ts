@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { prisma } from "@/lib/db/client";
+import { allowsAdvancedInstagram } from "@/lib/billing/plans";
 
 export const PLATFORM_FEATURES = {
   EASY_INSTAGRAM: "EasyCoexistence para Instagram",
@@ -18,6 +19,12 @@ export function rolloutIncludesWorkspace(key: string, workspaceId: string, perce
 }
 
 export async function workspaceFeatureEnabled(key: PlatformFeatureKey, workspaceId: string) {
+  if (key === "DIRECT_WELCOME" || key === "OPENING_AB") {
+    const workspace = await prisma.workspace.findUnique({
+      where: { id: workspaceId }, select: { commercialPlan: true },
+    });
+    if (!allowsAdvancedInstagram(workspace?.commercialPlan)) return false;
+  }
   const feature = await prisma.platformFeature.findUnique({
     where: { key },
     select: {

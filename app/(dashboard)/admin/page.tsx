@@ -4,6 +4,7 @@ import type { Prisma } from "@/app/generated/prisma/client";
 import { getCurrentUserId } from "@/lib/auth";
 import { prisma } from "@/lib/db/client";
 import { PLATFORM_FEATURES } from "@/lib/platform/features";
+import { instagramPlanIds, pilotPlanLabel } from "@/lib/billing/plans";
 import { OFFER_AUDIENCES } from "@/lib/platform/offers";
 import { auditActorLabels, auditSearch, auditWhere } from "@/lib/platform/audit-query";
 import { deliveryIssue, deliveryIssueFilters } from "@/lib/platform/delivery-issues";
@@ -12,6 +13,7 @@ import { hasPlatformAccess } from "@/lib/platform/access";
 import { readPlatformWorker } from "@/lib/platform/worker";
 import {
   changePlatformMemberRole,
+  changePlatformWorkspacePlan,
   changePlatformOfferStatus,
   changePlatformUserName,
   changePlatformUserStatus,
@@ -44,6 +46,7 @@ const auditLabels: Record<string, string> = {
   "offer.paused": "Oferta pausada",
   "audit.exported": "Auditoria exportada",
   "feature.changed": "Liberação de recurso alterada",
+  "workspace.plan.changed": "Plano do workspace alterado",
   "instagram.easy.connected": "Instagram conectado pela EasyCoexistence",
 };
 const dmReasons = [
@@ -117,7 +120,7 @@ export default async function PlatformAdminPage({
       where: workspaceFilter ? { id: workspaceFilter } : {},
       orderBy: [{ createdAt: "desc" }, { id: "asc" }], take: 30,
       select: {
-        id: true, name: true, dmsSentThisPeriod: true,
+        id: true, name: true, dmsSentThisPeriod: true, commercialPlan: true,
         _count: { select: { members: true, instagramAccounts: true, automations: true } },
       },
     }),
@@ -241,7 +244,7 @@ export default async function PlatformAdminPage({
           {applications.map((item) => (
             <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
               <div className="min-w-0 break-words">
-                <p className="font-medium">@{item.instagramUsername}</p>
+                <p className="font-medium">@{item.instagramUsername} · {pilotPlanLabel(item.requestedPlan)}</p>
                 <a className="text-accent hover:underline" href={`mailto:${item.email}`}>{item.email}</a>
               </div>
               <time className="text-xs text-muted" dateTime={item.createdAt.toISOString()}>{dateLabel(item.createdAt)}</time>
@@ -329,6 +332,16 @@ export default async function PlatformAdminPage({
                 <p className="break-all text-xs text-muted">{workspace.id}</p>
               </div>
               <p className="text-muted">{workspace._count.members} membros · {workspace._count.instagramAccounts} perfis · {workspace._count.automations} automações · {workspace.dmsSentThisPeriod} DMs no período de uso</p>
+              <form action={changePlatformWorkspacePlan} className="mt-2 flex flex-wrap items-end gap-2">
+                <input name="workspaceId" type="hidden" value={workspace.id} />
+                <label className="grid gap-1">Plano de Instagram
+                  <select name="plan" defaultValue={workspace.commercialPlan ?? "PILOTO"} className={field}>
+                    <option value="PILOTO">Piloto inicial</option>
+                    {instagramPlanIds.map((id) => <option key={id} value={id}>{pilotPlanLabel(id)}</option>)}
+                  </select>
+                </label>
+                <button className={button}>Salvar plano</button>
+              </form>
             </li>
           ))}
           {!workspaces.length && <li className="py-3 text-muted">Nenhum workspace neste filtro.</li>}

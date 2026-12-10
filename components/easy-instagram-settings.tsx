@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import { GuidedEasyCampaign } from "@/components/guided-easy-campaign";
+import { allowsAdvancedInstagram, pilotPlanLabel, type InstagramPlan } from "@/lib/billing/plans";
 
 type Profile = { id: string; username: string; webhookSubscribed: boolean; lastEventAt: string | null };
-type ProviderStatus = { available: boolean; canEdit: boolean; connections: Profile[] };
+type ProviderStatus = { available: boolean; canEdit: boolean; plan: InstagramPlan | null; connections: Profile[] };
 type ManagedData = {
   automations: { id: string; name: string; enabled: boolean }[];
   posts: { id: string; text?: string | null; status: string; failure_kind?: string | null }[];
@@ -33,7 +35,7 @@ export function EasyInstagramSettings({ canConnect }: { canConnect: boolean }) {
   const [account, setAccount] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
-  const [kind, setKind] = useState("first");
+  const [kind, setKind] = useState("comment");
   const [mediaKind, setMediaKind] = useState("IMAGE");
 
   useEffect(() => {
@@ -75,11 +77,13 @@ export function EasyInstagramSettings({ canConnect }: { canConnect: boolean }) {
   async function change(command: object, label: string) {
     setBusy(true);
     setNotice("");
+    let saved = false;
     try {
       await managed(await fetch("/api/instagram/easy", {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ accountId: account, ...command }),
       }));
+      saved = true;
       setNotice(label);
       setActivity(await managed<ManagedData>(await fetch("/api/instagram/easy?conta=" + encodeURIComponent(account))));
     } catch (error) {
@@ -87,6 +91,7 @@ export function EasyInstagramSettings({ canConnect }: { canConnect: boolean }) {
     } finally {
       setBusy(false);
     }
+    return saved;
   }
 
   async function saveDraft(event: FormEvent<HTMLFormElement>) {
@@ -123,7 +128,8 @@ export function EasyInstagramSettings({ canConnect }: { canConnect: boolean }) {
 
   if (!status || (!status.available && !status.connections.length && !notice)) return null;
   const profile = status.connections.find(({ id }) => id === account);
-  const edit = status.available && status.canEdit && profile?.webhookSubscribed;
+  const edit = Boolean(status.available && status.canEdit && profile?.webhookSubscribed);
+  const advanced = allowsAdvancedInstagram(status.plan);
   return (
     <section className="panel space-y-4 p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -134,6 +140,7 @@ export function EasyInstagramSettings({ canConnect }: { canConnect: boolean }) {
           </button>
         )}
       </div>
+      {status.plan && <p className="text-sm text-muted">Plano {pilotPlanLabel(status.plan)}</p>}
       {notice && <p role="status" className="text-sm text-muted">{notice}</p>}
       {status.connections.length > 0 && (
         <label className="grid gap-1 text-sm">Perfil
@@ -164,6 +171,10 @@ export function EasyInstagramSettings({ canConnect }: { canConnect: boolean }) {
           ))}
         </ul>
       )}
+      {status.available && status.canEdit && (
+        <GuidedEasyCampaign key={account} advanced={advanced} canSave={edit} busy={busy} username={profile?.username}
+          onSave={(draft) => change({ action: "draft", draft }, "Rascunho criado.")} />
+      )}
       {edit && (
         <details className="rounded-lg border border-border p-3">
           <summary className="cursor-pointer text-sm font-medium">Nova automação de Direct</summary>
@@ -171,7 +182,8 @@ export function EasyInstagramSettings({ canConnect }: { canConnect: boolean }) {
             <label className="grid gap-1 text-sm">Nome<input className={input} name="name" required maxLength={100} /></label>
             <label className="grid gap-1 text-sm">Gatilho
               <select className={input} value={kind} onChange={(event) => setKind(event.target.value)}>
-                <option value="first">Primeiro Direct</option><option value="direct">Palavra no Direct</option>
+                {advanced && <option value="first">Primeiro Direct</option>}
+                <option value="direct">Palavra no Direct</option>
                 <option value="comment">Palavra no comentário</option>
               </select>
             </label>
@@ -194,7 +206,7 @@ export function EasyInstagramSettings({ canConnect }: { canConnect: boolean }) {
                 ))}
               </fieldset>
             )}
-            {kind !== "comment" && (
+            {advanced && kind !== "comment" && (
               <div className="grid gap-2 sm:grid-cols-[1fr_10rem]">
                 <label className="grid gap-1 text-sm">Retorno opcional<input className={input} name="followUp" maxLength={1000} /></label>
                 <label className="grid gap-1 text-sm">Após quantos minutos<input className={input} name="delay" type="number" min={1} max={1435} defaultValue={30} /></label>

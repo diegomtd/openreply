@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import { pilotPlans } from "@/lib/billing/plans";
 import { submitPilotApplication } from "./pilot-actions";
 import styles from "./landing.module.css";
 
@@ -18,6 +19,16 @@ export function PilotSignup() {
     <div className={styles.pilotSignup}>
       {state?.status !== "received" && (
         <form action={action} aria-label="Inscrição no piloto">
+          <label>
+            Plano de interesse
+            <select name="requestedPlan" defaultValue={state?.requestedPlan ?? "ESSENCIAL"} required>
+              {pilotPlans.map((plan) => (
+                <option key={plan.id} value={plan.id}>
+                  {plan.name}{plan.comingSoon ? " · lista de interesse" : ""}
+                </option>
+              ))}
+            </select>
+          </label>
           <label>
             Seu perfil no Instagram
             <input
