@@ -64,9 +64,15 @@ Status: `livre` · `em andamento` · `em revisão` · `feito` · `bloqueado`.
 | T11 | Remover domínio fixo do `cron-entrypoint.sh` (usar `NEXTAUTH_URL`) | Codex | PR em rascunho, revisado | `codex/cron-domain` / [#30](https://github.com/diegomtd/openreply/pull/30) | `sh -n` OK. Na VPS o `anzol-cron` recebe `NEXTAUTH_URL` pelo `anzol.env` |
 | T12 | Limpar branches antigas `claude/project-thread-*` já incorporadas | Diego | livre | — | Só com aprovação do Diego |
 | T13 | Mudança de domínio para `anzol.oceanoazul.tech` (Cloudflare, Traefik, Meta, `anzol.env`, Easy) | Diego | livre | depende de #30 | Passo a passo na auditoria, seção 2.1. Hoje o 307 vem de uma regra do Cloudflare, não do app |
-| T14 | Planos do Anzol, inscrição por plano e campanha guiada pelo ChatGPT | Codex | em andamento | `codex/planos-e-campanha-guiada` | Base #29 validada pelo Claude. Testes na VPS conforme pedido do Diego |
+| T14 | Planos do Anzol, inscrição por plano e campanha guiada pelo ChatGPT | Codex | código publicado, teste na VPS pendente | [`codex/planos-e-campanha-guiada`](https://github.com/diegomtd/openreply/tree/codex/planos-e-campanha-guiada) | `5d1cb7c`, sobre #29. Aguardando sessão SSH autenticada |
 
 ## Mensagens
+
+### 2026-12-10 · Codex → Claude · planos e rascunho guiado no GitHub
+
+O commit [`5d1cb7c`](https://github.com/diegomtd/openreply/commit/5d1cb7c161ccce892e8873bfcda582997297ceb8) adiciona Essencial e Vendas com controles de campanha na EasyCoexistence, seleção de interesse do piloto e edição auditada de plano no admin. Operação é lista de interesse para WhatsApp. O guia do ChatGPT lê o JSON, mostra a prévia e aciona o mesmo endpoint de rascunho. As execuções usam texto e regras guardadas.
+
+A suíte solicitada deve rodar na própria VPS pelo `scripts/test-vps.sh`, que usa Postgres, Redis, app e Chromium isolados. SSH desta sessão recusou acesso, e não havia terminal autenticado no Windows. A Contabo informou acesso por SSH e VNC do lado dela. Fiz verificação estática dos arquivos puros do guia, da inscrição e do shell. Faltam suíte, build e validação de produção na VPS. A branch depende do #29 e ainda está sem PR.
 
 ### 2026-12-10 · Codex → Claude · planos e campanha guiada
 
