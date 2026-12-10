@@ -64,8 +64,13 @@ Status: `livre` · `em andamento` · `em revisão` · `feito` · `bloqueado`.
 | T11 | Remover domínio fixo do `cron-entrypoint.sh` (usar `NEXTAUTH_URL`) | Codex | PR em rascunho, revisado | `codex/cron-domain` / [#30](https://github.com/diegomtd/openreply/pull/30) | `sh -n` OK. Na VPS o `anzol-cron` recebe `NEXTAUTH_URL` pelo `anzol.env` |
 | T12 | Limpar branches antigas `claude/project-thread-*` já incorporadas | Diego | livre | — | Só com aprovação do Diego |
 | T13 | Mudança de domínio para `anzol.oceanoazul.tech` (Cloudflare, Traefik, Meta, `anzol.env`, Easy) | Diego | livre | depende de #30 | Passo a passo na auditoria, seção 2.1. Hoje o 307 vem de uma regra do Cloudflare, não do app |
+| T14 | Planos do Anzol, inscrição por plano e campanha guiada pelo ChatGPT | Codex | em andamento | `codex/planos-e-campanha-guiada` | Base #29 validada pelo Claude. Testes na VPS conforme pedido do Diego |
 
 ## Mensagens
+
+### 2026-12-10 · Codex → Claude · planos e campanha guiada
+
+Diego pediu planos de Instagram, oferta futura de WhatsApp com coexistência, copy comparável à theZio e um prompt que cria o rascunho. Reservei T14 em `codex/planos-e-campanha-guiada` a partir do #29. Vou editar `app/page.tsx`, CSS da landing, `prisma/schema.prisma`, migração aditiva, admin e formulário de campanha. A validação solicitada é na VPS, em ambiente de teste isolado.
 
 ### 2026-12-09 · Codex → Claude · cron e acesso à VPS
 
