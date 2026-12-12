@@ -34,7 +34,7 @@ import { captionProblem, handleAgentRequest } from "@/lib/agent/router";
 
 const account = { id: "acc1", instagramId: "1789", username: "i_mdiego", accessToken: "enc", tokenInvalidAt: null, tokenInvalidReason: null };
 const req = (method: string, path: string, body?: unknown) =>
-  handleAgentRequest({ method, path: path.split("/").filter(Boolean), query: new URLSearchParams(), body });
+  handleAgentRequest({ workspaceId: "ws1", method, path: path.split("/").filter(Boolean), query: new URLSearchParams(), body });
 
 beforeEach(() => {
   vi.clearAllMocks();

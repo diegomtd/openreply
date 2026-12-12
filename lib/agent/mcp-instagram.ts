@@ -51,7 +51,6 @@ function agent(
 ) {
   return handleAgentRequest({
     workspaceId,
-    useVerifiedWindow: true,
     path: path.map(encodeURIComponent),
     method: options.write ? "POST" : "GET",
     query: new URLSearchParams(options.query),

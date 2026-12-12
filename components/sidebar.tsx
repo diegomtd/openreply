@@ -112,8 +112,6 @@ interface SidebarProps {
   onClose: () => void;
   workspaceName: string;
   platformAdmin?: boolean;
-  /** Nome da marca (Configurações → Aparência); "Anzol" por padrão. */
-  marca: string;
 }
 
 export default function Sidebar({
@@ -121,7 +119,6 @@ export default function Sidebar({
   onClose,
   workspaceName,
   platformAdmin,
-  marca,
 }: SidebarProps) {
   const pathname = usePathname();
 
@@ -155,7 +152,7 @@ export default function Sidebar({
             </span>
             <span className="min-w-0">
               <span className="block truncate text-base font-semibold tracking-tight">
-                {marca}
+                Anzol
               </span>
               <span className="rotulo block !text-[10px]">Instagram · DM</span>
             </span>

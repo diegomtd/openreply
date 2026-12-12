@@ -49,9 +49,8 @@ export function audienceWhere(
     instagramAccountId: filters.instagramAccountId,
     // Quem pediu para parar nunca entra, em nenhuma circunstância.
     optedOut: false,
-    // A janela. `gte` porque `lastInboundAt` é quando ela falou: quanto mais
-    // recente, mais tempo resta.
-    lastInboundAt: { gte: windowCutoff(now) },
+    crmPaused: false,
+    lastInboundMessageAt: { gt: windowCutoff(now), lte: now },
     ...(tags.length > 0 ? { tags: { hasEvery: tags } } : {}),
     ...(excludedTags.length > 0 ? { NOT: { tags: { hasSome: excludedTags } } } : {}),
     ...(filters.sourceAutomationId
@@ -73,8 +72,8 @@ export function expiringSoonWhere(
 ): Prisma.ContactWhereInput {
   return {
     ...audienceWhere(workspaceId, filters, now),
-    lastInboundAt: {
-      gte: windowCutoff(now),
+    lastInboundMessageAt: {
+      gt: windowCutoff(now),
       lte: expiringSoonCutoff(now),
     },
   };
@@ -92,6 +91,6 @@ export function ignoringWindowWhere(
   filters: AudienceFilters
 ): Prisma.ContactWhereInput {
   const where = audienceWhere(workspaceId, filters);
-  delete where.lastInboundAt;
+  delete where.lastInboundMessageAt;
   return where;
 }

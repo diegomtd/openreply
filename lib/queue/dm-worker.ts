@@ -1702,7 +1702,8 @@ async function processBroadcastRecipient(
           igsid: true,
           username: true,
           optedOut: true,
-          lastInboundAt: true,
+          lastInboundMessageAt: true,
+          crmPaused: true,
         },
       },
     },
@@ -1760,7 +1761,12 @@ async function processBroadcastRecipient(
     return;
   }
 
-  if (!isWindowOpen(recipient.contact.lastInboundAt)) {
+  if (recipient.contact.crmPaused) {
+    await finish("SKIPPED_CANCELLED", "A equipe pausou a automação");
+    return;
+  }
+
+  if (!isWindowOpen(recipient.contact.lastInboundMessageAt)) {
     await finish(
       "SKIPPED_WINDOW_CLOSED",
       "A janela de 24h fechou antes da vez desta pessoa"

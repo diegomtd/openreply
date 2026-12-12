@@ -21,7 +21,7 @@ import { keywordConflicts } from "@/lib/agent/automations";
 
 const account = { id: "acc1", workspaceId: "ws1", instagramId: "ig1", username: "i_mdiego", accessToken: "enc", tokenInvalidAt: null, tokenInvalidReason: null };
 const req = (method: string, path: string, body?: unknown) =>
-  handleAgentRequest({ method, path: path.split("/"), query: new URLSearchParams(), body });
+  handleAgentRequest({ workspaceId: "ws1", method, path: path.split("/"), query: new URLSearchParams(), body });
 const row = (over: Record<string, unknown> = {}) => ({
   id: "a1", name: "FIRMA", goal: "Criada pelo agente", postId: "p1", pendingNextReel: false, keywords: ["firma"], isActive: false,
   dmMessage: "oi", publicReplyMessages: [], createdAt: new Date("2026-11-02"), ...over,

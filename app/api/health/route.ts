@@ -77,6 +77,7 @@ export async function GET() {
 
   return NextResponse.json(
     {
+      version: process.env.GIT_SHA?.slice(0, 12) || null,
       status: healthy ? "ok" : "degraded",
       checks: {
         database,

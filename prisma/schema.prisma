@@ -92,8 +92,7 @@ model Workspace {
   /// Merged with the built-in list (stop / parar / sair / cancelar / …).
   optOutKeywords       String[] @default([])
 
-  /// Aparência do painel (ver lib/tema.ts): modo auto|escuro|claro, cor de
-  /// destaque e o nome mostrado no lugar de "Anzol" — para revenda.
+  /// uiMarca e uiTema são dados legados. O painel usa apenas uiAcento.
   uiTema   String  @default("auto")
   uiAcento String  @default("gelo")
   uiMarca  String?

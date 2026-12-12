@@ -4,14 +4,15 @@
  * Barra superior
  *
  * Título da página, botão de menu no mobile, as contas conectadas com a luz de
- * estado de cada uma e o botão de claro/escuro.
+ * estado de cada uma.
  */
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { Modo } from "@/lib/tema";
 
 const pageTitles: Record<string, string> = {
+  "/admin": "Administração do Anzol",
+  "/crm": "CRM do Direct",
   "/dashboard": "Início",
   "/inbox": "Caixa de entrada",
   "/contacts": "Contatos",
@@ -37,23 +38,7 @@ export interface ContaResumo {
 interface TopBarProps {
   onMenuClick: () => void;
   accounts: ContaResumo[];
-  modo: Modo;
-  onTrocarModo: () => void;
 }
-
-const ROTULO_MODO: Record<Modo, string> = {
-  auto: "Automático (segue o sistema)",
-  escuro: "Escuro",
-  claro: "Claro",
-};
-
-/** Ícones 24×24 em stroke, sem biblioteca. */
-const ICONE_MODO: Record<Modo, string> = {
-  auto: "M12 3a9 9 0 1 0 0 18V3Z M12 3a9 9 0 0 1 0 18",
-  escuro: "M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z",
-  claro:
-    "M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm0-13v2m0 14v2M3 12h2m14 0h2M5.6 5.6 7 7m10 10 1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4",
-};
 
 export function Avatar({
   username,
@@ -85,8 +70,6 @@ export function Avatar({
 export default function TopBar({
   onMenuClick,
   accounts,
-  modo,
-  onTrocarModo,
 }: TopBarProps) {
   const pathname = usePathname();
   const title =
@@ -144,17 +127,7 @@ export default function TopBar({
           </a>
         )}
 
-        <button
-          type="button"
-          onClick={onTrocarModo}
-          title={`Tema: ${ROTULO_MODO[modo]} (clique para trocar)`}
-          aria-label={`Tema: ${ROTULO_MODO[modo]}. Trocar`}
-          className="grid h-9 w-9 place-items-center rounded-full border border-border text-muted hover:border-border-hover hover:text-foreground"
-        >
-          <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d={ICONE_MODO[modo]} />
-          </svg>
-        </button>
+
       </div>
     </header>
   );

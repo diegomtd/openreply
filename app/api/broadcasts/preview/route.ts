@@ -67,7 +67,7 @@ export async function POST(request: NextRequest) {
   // workspaceId, mas checar aqui devolve 404 em vez de uma audiência vazia
   // silenciosa, que pareceria "ninguém alcançável".
   const account = await prisma.instagramAccount.findFirst({
-    where: { id: filters.instagramAccountId, workspaceId: context.workspaceId },
+    where: { id: filters.instagramAccountId, workspaceId: context.workspaceId, accessToken: { not: "" }, tokenInvalidAt: null },
     select: { id: true },
   });
   if (!account) {
@@ -94,13 +94,13 @@ export async function POST(request: NextRequest) {
     prisma.contact.findMany({
       where: audienceWhere(context.workspaceId, filters, now),
       // Quem está saindo primeiro aparece primeiro: é quem a decisão afeta.
-      orderBy: { lastInboundAt: "asc" },
+      orderBy: { lastInboundMessageAt: "asc" },
       take: SAMPLE_SIZE,
       select: {
         id: true,
         igsid: true,
         username: true,
-        lastInboundAt: true,
+        lastInboundMessageAt: true,
         tags: true,
       },
     }),
@@ -115,7 +115,7 @@ export async function POST(request: NextRequest) {
       /** Quantos o filtro pega mas a janela já fechou. */
       outOfWindow: Math.max(0, total - reachable),
       expiringSoonHours: EXPIRING_SOON_HOURS,
-      sample,
+      sample: sample.map(({ lastInboundMessageAt, ...row }) => ({ ...row, lastInboundAt: lastInboundMessageAt })),
       computedAt: now.toISOString(),
     },
   });
