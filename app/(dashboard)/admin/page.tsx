@@ -29,6 +29,7 @@ const statuses: Record<string, string> = {
   saved: "Alteração registrada.",
   sent: "O serviço de e-mail aceitou o link. Ele vale por 30 minutos.",
   exists: "Cadastro já existente ou alterado. Confira o usuário e o plano antes de tentar novamente.",
+  multiple: "Os planos comerciais incluem um perfil. Revise as conexões desta empresa antes de trocar o plano.",
   mailOffline: "Confira o remetente, a chave do Resend e o domínio HTTPS antes de aprovar.",
   unavailable: "Envio indisponível. Confira o cadastro e reenvie o acesso.",
   limited: "Espere um minuto antes de reenviar.",

@@ -219,6 +219,10 @@ export async function changePlatformWorkspacePlan(form: FormData) {
   const { workspaceId, plan } = input.data;
   const commercialPlan = plan === "PILOTO" ? null : plan;
   const changed = await prisma.$transaction(async (tx) => {
+    if (commercialPlan) {
+      await tx.$queryRaw`SELECT "id" FROM "Workspace" WHERE "id" = ${workspaceId} FOR UPDATE`;
+      if (await tx.instagramAccount.count({ where: { workspaceId } }) > 1) return "multiple";
+    }
     const updated = await tx.workspace.updateMany({ where: { id: workspaceId }, data: { commercialPlan } });
     if (!updated.count) return false;
     await auditPlatformAction(tx, {
@@ -227,7 +231,7 @@ export async function changePlatformWorkspacePlan(form: FormData) {
     });
     return true;
   });
-  finish(changed ? "saved" : "changed", "workspaces");
+  finish(changed === "multiple" ? "multiple" : changed ? "saved" : "changed", "workspaces");
 }
 
 export async function retryRelay(form: FormData) {

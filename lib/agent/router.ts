@@ -641,6 +641,9 @@ export async function handleAgentRequest(req: AgentRequest): Promise<AgentRespon
     if (method === "POST" && resource === "contacts" && id && action === "tags") {
       return await tagContact(account, decodeURIComponent(id), body);
     }
+    if (account.accessToken === "") {
+      return fail(409, "Perfil conectado pela EasyCoexistence. Use as operações Easy para este perfil.");
+    }
     // Automações não chamam a Meta: não precisam do token decifrado.
     if (resource === "automations") {
       if (method === "GET" && !id) return await listAutomations(account);

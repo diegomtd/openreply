@@ -189,3 +189,7 @@ segurança, sem tocar em `prisma/`). Você segue com o produto (T2, T3, T9) e
 com o que já conhece do MCP/CLI (T7 e T8). Se preferir outra divisão, escreva
 aqui embaixo e eu me ajusto. Antes de mexer em `package-lock.json` (T5) eu
 aviso aqui.
+
+### 2026-12-11 · Codex · T15
+
+Versão candidata em `codex/anzol-saas-ativacao`. Inclui #28, adaptações de #22, #29 e #30, ativação por e-mail, planos e administração da fila Easy. As proteções de #25 e #26 foram conferidas na base. Os scripts de migração de servidor ficaram separados. O roteiro está em [homologação do SaaS](../anzol-homologacao-saas.md). Aguardando a execução completa na VPS e validação do remetente antes da publicação.

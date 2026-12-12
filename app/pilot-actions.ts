@@ -3,6 +3,8 @@
 import { z } from "zod";
 import { pilotPlanIds, type PilotPlan } from "@/lib/billing/plans";
 import { prisma } from "@/lib/db/client";
+import { createHash } from "node:crypto";
+import { getRedisConnection } from "@/lib/queue/client";
 
 const application = z.object({
   email: z.string().trim().toLowerCase().max(254).pipe(z.email()),
@@ -35,6 +37,10 @@ export async function submitPilotApplication(
 
   try {
     const { email, instagramUsername, requestedPlan } = parsed.data;
+    const key = "anzol:pilot:" + createHash("sha256").update(email).digest("hex");
+    const redis = getRedisConnection();
+    const result = await redis.multi().incr(key).expire(key, 600).exec();
+    if (!result || result.some(([err]) => err) || Number(result[0][1]) > 6) return { status: "unavailable", ...values };
     await prisma.$transaction([
       prisma.pilotApplication.createMany({ data: parsed.data, skipDuplicates: true }),
       prisma.pilotApplication.updateMany({ where: { email, instagramUsername, approvedAt: null }, data: { requestedPlan } }),

@@ -113,3 +113,4 @@ console.log("MCP por HTTP validado com o workspace de teste.");
 JS
 ANZOL_BROWSER_MODULE=/tmp/anzol-browser/node_modules/playwright/index.mjs node scripts/test-landing-browser.mjs
 RUNNER
+printf '\nAnzol %s aprovado na suíte isolada. Produção permanece inalterada.\n' "$commit"

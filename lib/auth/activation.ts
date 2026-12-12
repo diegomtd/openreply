@@ -12,13 +12,13 @@ export function accessOrigin() {
     const url = new URL(process.env.NEXTAUTH_URL ?? "");
     if (url.protocol !== "https:" || url.username || url.password ||
         !process.env.RESEND_API_KEY || process.env.RESEND_API_KEY === "missing-resend-api-key" ||
-        !process.env.EMAIL_FROM || process.env.EMAIL_FROM.includes("@example.com")) return null;
+        !process.env.EMAIL_FROM?.includes("@") || /@example\.com\b/i.test(process.env.EMAIL_FROM)) return null;
     return url.origin;
   } catch { return null; }
 }
 
-export async function reserveMail(email: string, purpose: "password" | "magic" | "pilot") {
-  return (await getRedisConnection().set("anzol:mail:" + purpose + ":" + digest(email), "1", "EX", purpose === "pilot" ? 5 : 60, "NX")) === "OK";
+export async function reserveMail(email: string, purpose: "password" | "magic") {
+  return (await getRedisConnection().set("anzol:mail:" + purpose + ":" + digest(email), "1", "EX", 60, "NX")) === "OK";
 }
 
 export async function issuePasswordLink(email: string) {

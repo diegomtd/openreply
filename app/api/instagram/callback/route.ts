@@ -95,10 +95,7 @@ export async function GET(request: NextRequest) {
       );
       webhookSubscribed = Boolean(subscription.success);
     } catch (subscriptionError) {
-      console.warn(
-        "[Instagram Callback] Webhook subscription failed:",
-        subscriptionError
-      );
+      console.warn("[Instagram Callback] Falha ao assinar webhook", subscriptionError instanceof Error ? subscriptionError.name : "Error");
     }
 
     if (webhookSubscribed) {
@@ -114,8 +111,8 @@ export async function GET(request: NextRequest) {
     // e a tela só voltava sem dizer nada, parecendo que não tinha feito nada.
     return NextResponse.redirect(`${baseUrl}/settings?instagram=connected`);
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Unknown error";
-    console.error("[Instagram Callback] Error:", err);
+    const message = err instanceof Error ? err.name : "Unknown error";
+    console.error("[Instagram Callback] Error:", message);
     // The message is the only diagnostic a self-hoster gets for a failed
     // connect, so persist it alongside the other operational events rather
     // than leaving it in server logs they may not be able to reach.
