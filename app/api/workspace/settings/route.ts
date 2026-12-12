@@ -7,7 +7,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db/client";
-import { ACENTO_IDS, MODOS } from "@/lib/tema";
+import { ACENTO_IDS } from "@/lib/tema";
 import {
   canManageWorkspace,
   getCurrentWorkspaceContext,
@@ -16,9 +16,7 @@ import {
 const SETTINGS_SELECT = {
   contactCooldownHours: true,
   optOutKeywords: true,
-  uiTema: true,
   uiAcento: true,
-  uiMarca: true,
 } as const;
 
 export async function GET() {
@@ -45,7 +43,7 @@ export async function GET() {
   return NextResponse.json({ success: true, data: workspace });
 }
 
-const patchSchema = z.object({
+const patchSchema = z.strictObject({
   // 0 disables the ceiling; a year is a generous upper bound that still stops a
   // typo from muting the workspace forever.
   contactCooldownHours: z.number().int().min(0).max(8760).optional(),
@@ -53,10 +51,7 @@ const patchSchema = z.object({
     .array(z.string().trim().min(1).max(40))
     .max(20)
     .optional(),
-  // Aparência (Configurações → Aparência). Marca vazia volta para "Anzol".
-  uiTema: z.enum(MODOS).optional(),
   uiAcento: z.enum(ACENTO_IDS).optional(),
-  uiMarca: z.string().trim().max(32).nullable().optional(),
 });
 
 export async function PATCH(request: NextRequest) {
@@ -112,12 +107,8 @@ export async function PATCH(request: NextRequest) {
             ),
           }
         : {}),
-      ...(parsed.data.uiTema !== undefined ? { uiTema: parsed.data.uiTema } : {}),
       ...(parsed.data.uiAcento !== undefined
         ? { uiAcento: parsed.data.uiAcento }
-        : {}),
-      ...(parsed.data.uiMarca !== undefined
-        ? { uiMarca: parsed.data.uiMarca || null }
         : {}),
     },
     select: SETTINGS_SELECT,

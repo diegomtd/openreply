@@ -17,6 +17,9 @@ function ago(hours: number): Date {
 }
 
 describe("windowState", () => {
+  it("rejects future or malformed times", () => {
+    for (const stamp of [ago(-1), new Date(NaN)]) expect(windowState(stamp, NOW).open).toBe(false);
+  });
   it("mantém a janela aberta logo depois da mensagem", () => {
     const state = windowState(ago(1), NOW);
 

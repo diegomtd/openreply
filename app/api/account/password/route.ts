@@ -20,7 +20,7 @@ import {
 
 const changePasswordSchema = z.object({
   currentPassword: z.string().optional(),
-  newPassword: z.string().min(1),
+  newPassword: z.string().min(1).max(128),
 });
 
 export async function POST(request: NextRequest) {
@@ -50,12 +50,13 @@ export async function POST(request: NextRequest) {
 
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { passwordHash: true },
+    select: { passwordHash: true, authVersion: true, email: true },
   });
 
   // Só exige a senha atual de quem já tem uma. Quem só usava o link mágico
   // não tem o que confirmar — chegar autenticado já provou dono do e-mail.
-  if (user?.passwordHash) {
+  if (!user) return NextResponse.json({ success: false }, { status: 401 });
+  if (user.passwordHash) {
     const currentValid = await verifyPassword(
       parsed.data.currentPassword ?? "",
       user.passwordHash
@@ -69,10 +70,17 @@ export async function POST(request: NextRequest) {
   }
 
   const passwordHash = await hashPassword(parsed.data.newPassword);
-  await prisma.user.update({
-    where: { id: userId },
-    data: { passwordHash },
+  const changed = await prisma.$transaction(async (tx) => {
+    await tx.passwordLink.deleteMany({ where: { userId } });
+    const current = await tx.user.updateMany({
+      where: { id: userId, authVersion: user.authVersion, suspendedAt: null },
+      data: { passwordHash, authVersion: { increment: 1 } },
+    });
+    if (!current.count) return false;
+    if (user.email) await tx.verificationToken.deleteMany({ where: { identifier: user.email } });
+    return true;
   });
+  if (!changed) return NextResponse.json({ success: false, error: "Entre novamente." }, { status: 409 });
 
   return NextResponse.json({ success: true });
 }

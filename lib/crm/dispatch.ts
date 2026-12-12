@@ -19,6 +19,7 @@ async function runFollowUp(id: string) {
     include: {
       contact: {
         select: {
+          workspace: { select: { commercialPlan: true } },
           igsid: true, workspaceId: true, crmStage: true, crmPaused: true, optedOut: true,
           lastInboundAt: true, lastInboundMessageAt: true,
           instagramAccount: {
@@ -39,7 +40,7 @@ async function runFollowUp(id: string) {
 
   const account = item.contact.instagramAccount;
   const decision = crmFollowUpDecision({
-    automatic: item.automatic,
+    automatic: item.automatic && item.contact.workspace?.commercialPlan !== "ESSENCIAL",
     message: item.message,
     inboundAt: item.inboundAt,
     stage: item.stage,

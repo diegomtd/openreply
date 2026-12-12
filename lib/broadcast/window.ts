@@ -57,7 +57,8 @@ export function windowState(
   lastInboundAt: Date | null | undefined,
   now: Date = new Date()
 ): WindowState {
-  if (!lastInboundAt) {
+  if (!lastInboundAt || !Number.isFinite(lastInboundAt.getTime()) ||
+      !Number.isFinite(now.getTime()) || lastInboundAt > now) {
     return { open: false, hoursLeft: 0, expiringSoon: false, closesAt: null };
   }
 
@@ -90,7 +91,7 @@ export function isWindowOpen(
 /**
  * O instante a partir do qual uma pessoa ainda está alcançável.
  *
- * Vira `lastInboundAt: { gte: ... }` na query. Fica aqui para a regra das 24h
+ * Vira `lastInboundMessageAt: { gt: ... }` na query. Fica aqui para a regra das 24h
  * existir num lugar só — a tela, a prévia e o worker usam o mesmo corte.
  */
 export function windowCutoff(now: Date = new Date()): Date {

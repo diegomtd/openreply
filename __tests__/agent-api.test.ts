@@ -61,7 +61,7 @@ const account = {
 
 function req(method: string, path: string, body?: unknown, query = "") {
   return handleAgentRequest({
-    method,
+    workspaceId: "ws1", method,
     path: path.split("/").filter(Boolean),
     query: new URLSearchParams(query),
     body,
@@ -76,6 +76,10 @@ beforeEach(() => {
 });
 
 describe("checkAgentAuth", () => {
+  it("blocks requests without a workspace", async () => {
+    const response = await handleAgentRequest({ method: "GET", path: ["accounts"], query: new URLSearchParams(), body: null });
+    expect(response.status).toBe(503);
+  });
   it("fica desligada sem chave configurada, nunca aberta", () => {
     expect(checkAgentAuth(`Bearer ${TOKEN}`, undefined)).toMatchObject({ ok: false, status: 503 });
   });
@@ -104,7 +108,7 @@ describe("POST accounts/:id/messages — sem DM fria", () => {
 
   it("recusa janela de 24h fechada", async () => {
     mockPrisma.contact.findUnique.mockResolvedValue({
-      lastInboundAt: new Date(Date.now() - 25 * 3_600_000),
+      lastInboundMessageAt: new Date(Date.now() - 25 * 3_600_000),
       optedOut: false,
     });
     const res = await req("POST", "accounts/i_mdiego/messages", { recipientId: "u1", text: "oi" });
@@ -114,7 +118,7 @@ describe("POST accounts/:id/messages — sem DM fria", () => {
 
   it("recusa quem pediu para parar", async () => {
     mockPrisma.contact.findUnique.mockResolvedValue({
-      lastInboundAt: new Date(),
+      lastInboundMessageAt: new Date(),
       optedOut: true,
     });
     const res = await req("POST", "accounts/i_mdiego/messages", { recipientId: "u1", text: "oi" });
@@ -124,7 +128,7 @@ describe("POST accounts/:id/messages — sem DM fria", () => {
 
   it("envia dentro da janela", async () => {
     mockPrisma.contact.findUnique.mockResolvedValue({
-      lastInboundAt: new Date(Date.now() - 3_600_000),
+      lastInboundMessageAt: new Date(Date.now() - 3_600_000),
       optedOut: false,
     });
     meta.sendDirectMessage.mockResolvedValue({ recipient_id: "u1", message_id: "m1" });

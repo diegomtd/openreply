@@ -26,7 +26,10 @@ export async function setWelcomeConfiguration(
 ) {
   return prisma.$transaction(async (tx) => {
     const changed = await tx.instagramAccount.updateMany({
-      where: { id: accountId, workspaceId },
+      where: { id: accountId, workspaceId, ...(flow.enabled ? {
+        accessToken: { not: "" },
+        workspace: { OR: [{ commercialPlan: null }, { commercialPlan: "VENDAS" as const }] },
+      } : {}) },
       data: { welcomeFlow: flow },
     });
     if (!changed.count) return false;

@@ -91,7 +91,7 @@ function recipient(overrides: Record<string, unknown> = {}) {
       username: "Maria",
       optedOut: false,
       // Uma hora atras: bem dentro da janela de 24h.
-      lastInboundAt: new Date(Date.now() - 60 * 60 * 1000),
+      lastInboundMessageAt: new Date(Date.now() - 60 * 60 * 1000),
     },
     ...overrides,
   };
@@ -149,7 +149,7 @@ describe("Envio ativo — um destinatário", () => {
       recipient({
         contact: {
           ...recipient().contact,
-          lastInboundAt: new Date(Date.now() - 25 * 60 * 60 * 1000),
+          lastInboundMessageAt: new Date(Date.now() - 25 * 60 * 60 * 1000),
         },
       })
     );
@@ -164,7 +164,7 @@ describe("Envio ativo — um destinatário", () => {
     // Só comentou: nunca houve janela.
     mockPrisma.broadcastRecipient.findUnique.mockResolvedValue(
       recipient({
-        contact: { ...recipient().contact, lastInboundAt: null },
+        contact: { ...recipient().contact, lastInboundMessageAt: null },
       })
     );
 

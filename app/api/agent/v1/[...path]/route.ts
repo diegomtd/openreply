@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { checkAgentAuth } from "@/lib/agent/auth";
+import { checkAgentAuth, isAgentReadPath } from "@/lib/agent/auth";
 import { handleAgentRequest } from "@/lib/agent/router";
 
 export const runtime = "nodejs";
@@ -20,7 +20,13 @@ async function handle(request: NextRequest, { params }: RouteProps) {
   }
 
   const { path } = await params;
+  if (auth.readWorkspaceId && !isAgentReadPath(request.method, path)) {
+    return NextResponse.json({ error: "Operação não permitida para esta chave." }, { status: 403 });
+  }
+  const workspaceId = auth.readWorkspaceId ?? process.env.OPENREPLY_AGENT_WORKSPACE_ID?.trim();
+  if (!workspaceId) return NextResponse.json({ error: "Agente sem empresa vinculada." }, { status: 503 });
   const result = await handleAgentRequest({
+    workspaceId,
     method: request.method,
     path,
     query: request.nextUrl.searchParams,

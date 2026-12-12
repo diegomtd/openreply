@@ -41,6 +41,7 @@ export async function sendEmail(message: EmailMessage): Promise<EmailResult> {
   try {
     const response = await fetch(RESEND_ENDPOINT, {
       method: "POST",
+      signal: AbortSignal.timeout(9000),
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",

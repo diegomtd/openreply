@@ -62,6 +62,22 @@ describe("decideSequenceStep", () => {
       decideSequenceStep({ condition: "ALWAYS", clicked: false, stopOnReply: true, chainStartedAt: null, lastInboundAt: null, now })
     ).toEqual({ action: "stop", reason: "window_closed" });
   });
+
+  it("does not open or extend the window from the business's send time", () => {
+    const input = { condition: "ALWAYS", clicked: false, stopOnReply: false, chainStartedAt: ago(1), now } as const;
+    expect(decideSequenceStep({ ...input, lastInboundAt: null })).toEqual({ action: "stop", reason: "window_closed" });
+    expect(decideSequenceStep({ ...input, lastInboundAt: ago(25) })).toEqual({ action: "stop", reason: "window_closed" });
+  });
+
+  it.each([new Date("invalid"), new Date(now.getTime() + H)])(
+    "does not open the window from an invalid or future inbound timestamp",
+    (lastInboundAt) => {
+      expect(decideSequenceStep({
+        condition: "ALWAYS", clicked: false, stopOnReply: false,
+        chainStartedAt: ago(1), lastInboundAt, now,
+      })).toEqual({ action: "stop", reason: "window_closed" });
+    }
+  );
 });
 
 describe("FUNNEL_STRATEGIES", () => {

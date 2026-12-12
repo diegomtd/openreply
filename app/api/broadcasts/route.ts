@@ -125,7 +125,7 @@ export async function POST(request: NextRequest) {
 
   const input = parsed.data;
   const account = await prisma.instagramAccount.findFirst({
-    where: { id: input.instagramAccountId, workspaceId: context.workspaceId },
+    where: { id: input.instagramAccountId, workspaceId: context.workspaceId, accessToken: { not: "" }, tokenInvalidAt: null },
     select: { id: true },
   });
   if (!account) {
@@ -170,9 +170,9 @@ export async function POST(request: NextRequest) {
     where: audienceWhere(context.workspaceId, filters, now),
     // Quem está mais perto de sair da janela vai primeiro na fila. Se algo der
     // errado no meio do disparo, quem se perde é quem tinha mais tempo.
-    orderBy: { lastInboundAt: "asc" },
+    orderBy: { lastInboundMessageAt: "asc" },
     take: MAX_RECIPIENTS,
-    select: { id: true, lastInboundAt: true },
+    select: { id: true, lastInboundMessageAt: true },
   });
 
   if (audience.length === 0) {
@@ -209,7 +209,7 @@ export async function POST(request: NextRequest) {
       data: audience.map((contact) => ({
         broadcastId: created.id,
         contactId: contact.id,
-        windowClosesAt: windowState(contact.lastInboundAt, now).closesAt,
+        windowClosesAt: windowState(contact.lastInboundMessageAt, now).closesAt,
       })),
     });
 

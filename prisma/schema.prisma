@@ -24,6 +24,8 @@ model User {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
+  passwordLink PasswordLink?
+  pilotApplication PilotApplication?
   offerActivity    PlatformOfferActivity[]
   accounts         Account[]
   sessions         Session[]
@@ -81,6 +83,7 @@ model Workspace {
 
   usagePeriodStart  DateTime @default(now())
   dmsSentThisPeriod Int      @default(0)
+  commercialPlan  InstagramPlan?
 
   /// Anti-flood across every automation in the workspace: one person receives at
   /// most one automated DM per this many hours, no matter how many campaigns
@@ -91,8 +94,7 @@ model Workspace {
   /// Merged with the built-in list (stop / parar / sair / cancelar / …).
   optOutKeywords       String[] @default([])
 
-  /// Aparência do painel (ver lib/tema.ts): modo auto|escuro|claro, cor de
-  /// destaque e o nome mostrado no lugar de "Anzol" — para revenda.
+  /// uiMarca e uiTema são dados legados. O painel usa apenas uiAcento.
   uiTema   String  @default("auto")
   uiAcento String  @default("gelo")
   uiMarca  String?
@@ -504,6 +506,7 @@ model Contact {
   /// O índice do Envio ativo: a audiência é sempre "deste workspace, dentro da
   /// janela, não silenciado".
   @@index([workspaceId, optedOut, lastInboundAt])
+  @@index([workspaceId, instagramAccountId, lastInboundMessageAt])
   @@index([sourceAutomationId])
   @@index([workspaceId, crmStage, updatedAt])
 }
@@ -841,7 +844,23 @@ model EasyInstagramConnectSession {
   @@index([workspaceId, userId])
 }
 
+model EasyRelayJob {
+  id          String   @id
+  channelId   String
+  channel     EasyInstagramChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  encrypted   String?
+  createdAt   DateTime @default(now())
+  nextRunAt   DateTime @default(now())
+  attempts    Int      @default(0)
+  completedAt DateTime?
+  failedAt    DateTime?
+
+  @@index([completedAt, failedAt, nextRunAt])
+  @@index([channelId, createdAt])
+}
+
 model EasyInstagramChannel {
+  jobs             EasyRelayJob[]
   id               String    @id
   accountId        String    @unique
   signingSecret    String?
@@ -895,4 +914,34 @@ model PlatformFeatureOverride {
 
   @@id([featureKey, workspaceId])
   @@index([workspaceId])
+}
+
+enum InstagramPlan {
+  ESSENCIAL
+  VENDAS
+}
+
+model PilotApplication {
+  id                String   @id @default(cuid())
+  email             String
+  instagramUsername String
+  requestedPlan     String?
+  userId            String? @unique
+  user              User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+  approvedAt        DateTime?
+  sentAt            DateTime?
+  activatedAt       DateTime?
+  createdAt         DateTime @default(now())
+
+  @@unique([email, instagramUsername])
+  @@index([createdAt, id])
+}
+
+model PasswordLink {
+  userId      String @id
+  user        User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  digest      String @unique
+  authVersion Int
+  expiresAt   DateTime
+  @@index([expiresAt])
 }

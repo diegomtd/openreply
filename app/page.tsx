@@ -1,17 +1,25 @@
 import type { Metadata } from "next";
 import Image from "next/image";
+import { Analytics } from "@vercel/analytics/next";
 import Link from "next/link";
 import { LandingDemo } from "./landing-demo";
 import { LandingStory } from "./landing-story";
+import { PilotSignup } from "./pilot-signup";
+import { pilotPlans } from "@/lib/billing/plans";
 import styles from "./landing.module.css";
 
 export const metadata: Metadata = {
   title: "Anzol | CRM de vendas no Direct do Instagram",
   description:
-    "Responda comentários no Direct, organize os interessados e acompanhe quem precisa de retorno. Experimente uma campanha na página do Anzol.",
+    "Responda comentários no Direct, acompanhe quem pediu um catálogo ou orçamento e agende retornos. Conheça o piloto do Anzol para Instagram.",
 };
 
 const faq = [
+  {
+    question: "Como o Anzol se conecta ao meu perfil?",
+    answer:
+      "A conexão usa a API oficial da Meta. Você autoriza pelo Instagram, sem informar sua senha ao Anzol. As mensagens seguem as permissões e os limites do Instagram.",
+  },
   {
     question: "Qual conta do Instagram posso conectar?",
     answer:
@@ -25,7 +33,31 @@ const faq = [
   {
     question: "Como funciona o retorno automático?",
     answer:
-      "No piloto, o Anzol verifica a janela do Instagram e o estado da conversa antes de enviar o retorno agendado. Se a janela fechar antes do horário, o retorno fica como tarefa para a equipe.",
+      "No Vendas, o retorno automático depende de uma interação válida e da janela do Instagram. Pela EasyCoexistence, o retorno é configurado no fluxo iniciado por uma mensagem recebida. No CRM você também pode criar uma tarefa para o vendedor.",
+  },
+  {
+    question: "Onde respondo ao cliente?",
+    answer: "Com a conexão pela EasyCoexistence, o Anzol registra as novas mensagens e abre o Instagram para a resposta manual. Na conexão direta da Meta, quando liberada, você também pode responder no painel.",
+  },
+  {
+    question: "Posso atender com minha equipe?",
+    answer:
+      "Sim. Cada conversa no quadro pode ter um responsável. Você pode dar permissões diferentes para quem edita campanhas, atende ou só acompanha os resultados.",
+  },
+  {
+    question: "A automação consome tokens de IA a cada mensagem?",
+    answer:
+      "Os fluxos usam as regras e os textos que você aprovou. Cada envio do Anzol roda pela API do canal, sem consumir tokens de IA. O uso do ChatGPT na criação segue o plano do próprio ChatGPT.",
+  },
+  {
+    question: "O que é a coexistência do WhatsApp Business?",
+    answer:
+      "O plano Operação está em lista de espera. A coexistência permite usar um número elegível no aplicativo WhatsApp Business e na API oficial ao mesmo tempo. A disponibilidade depende da Meta e da conta. Tarifas de mensagens podem ser cobradas à parte.",
+  },
+  {
+    question: "O que acontece depois que eu me inscrevo?",
+    answer:
+      "Após a aprovação do piloto, você recebe um link por e-mail para criar a senha. Entre, conecte o perfil profissional e teste sua campanha. O plano Operação só registra seu interesse por enquanto.",
   },
 ];
 
@@ -50,7 +82,7 @@ export default function LandingPage() {
           <nav aria-label="Página de vendas" className={styles.navLinks}>
             <a href="#historia">Como funciona</a>
             <a href="#simulador">Simulador</a>
-            <a href="#piloto">Piloto</a>
+            <a href="#piloto">Planos</a>
           </nav>
           <Link className={styles.login} href="/login">Entrar</Link>
         </div>
@@ -74,11 +106,11 @@ export default function LandingPage() {
             <p className={styles.eyebrow}>CRM PARA VENDER PELO INSTAGRAM</p>
             <h1 id="hero-title">Quantas vendas ficaram <em>sem resposta</em> no seu Direct?</h1>
             <p className={styles.heroCopy}>
-              Alguém comenta no seu Reel, pede o catálogo e a conversa some. Com o Anzol, ela vira uma oportunidade com origem, responsável e hora de voltar.
+              O cliente comenta “preço” no seu Reel. O Anzol responde no Direct e mostra à equipe quem pediu orçamento, quem já recebeu proposta e quem ainda espera uma resposta.
             </p>
             <div className={styles.actions}>
-              <a className={styles.primary} href="#historia">Veja uma venda acontecer <span aria-hidden="true">↓</span></a>
-              <a className={styles.secondary} href="#simulador">Ir para o simulador</a>
+              <a className={styles.primary} href="#piloto">Quero participar do piloto <span aria-hidden="true">↓</span></a>
+              <a className={styles.secondary} href="#historia">Veja uma venda acontecer</a>
             </div>
           </div>
         </section>
@@ -95,27 +127,54 @@ export default function LandingPage() {
           </div>
           <div className={styles.pilotDetails}>
             <div><strong>Novos interessados</strong><span>Organize os contatos pela publicação de origem.</span></div>
-            <div><strong>Aguardando retorno</strong><span>Agende uma tarefa ou uma mensagem quando a janela do Instagram estiver aberta.</span></div>
-            <div><strong>Negociação concluída</strong><span>Marque o desfecho e veja quais posts trouxeram vendas.</span></div>
+            <div><strong>Aguardando retorno</strong><span>Agende uma tarefa. No Vendas, configure retornos automáticos nos fluxos elegíveis.</span></div>
+            <div><strong>Negociação concluída</strong><span>Marque a negociação como ganha ou perdida e confira a origem quando disponível.</span></div>
           </div>
         </section>
 
-        <section className={styles.offer} id="piloto" aria-labelledby="offer-title">
+        <section className={styles.pilot} aria-labelledby="strategy-title">
           <div>
-            <p className={styles.eyebrow}>PILOTO DO ANZOL</p>
-            <h2 id="offer-title">Comece com um perfil.</h2>
-            <p>Para quem já recebe pedidos de catálogo, orçamento ou informações pelo Instagram.</p>
+            <h2 id="strategy-title">Descreva seu negócio. Saia com a primeira campanha.</h2>
+            <p>O ChatGPT pergunta o que você vende, quem compra e o que a pessoa deve receber. Você revisa a copy, importa o rascunho no Anzol e escolhe quando ativar.</p>
           </div>
-          <div className={styles.offerCard}>
-            <p>Preço proposto para o piloto</p>
-            <strong>R$ 99 <small>/ mês por perfil</small></strong>
-            <ul>
-              <li>Automação de comentários e respostas no Direct</li>
-              <li>Quadro do CRM com origem e responsável</li>
-              <li>Tarefas e mensagens de retorno agendadas</li>
-            </ul>
-            <Link className={styles.primary} href="/login">Acessar o Anzol <span aria-hidden="true">↗</span></Link>
+          <div className={styles.pilotDetails}>
+            <div><strong>Uma campanha com a sua voz</strong><span>Use exemplos sem dados pessoais para escrever a mensagem e escolher a palavra-chave.</span></div>
+            <div><strong>Disparos sem tokens de IA</strong><span>O Anzol roda o fluxo salvo e envia o texto aprovado pela API oficial.</span></div>
+            <div><strong>O que acontece depois do link</strong><span>Veja qual Reel trouxe a conversa, quem cuida dela e quando a equipe precisa voltar.</span></div>
           </div>
+        </section>
+
+        <section className={styles.plans} id="piloto" aria-labelledby="offer-title">
+          <div className={styles.plansHeading}>
+            <h2 id="offer-title">Escolha o plano para seu Direct.</h2>
+            <p>O Essencial e o Vendas incluem um perfil do Instagram. Para usar também o WhatsApp, entre na lista do Operação.</p>
+          </div>
+          <div className={styles.planGrid}>
+            {pilotPlans.map((plan) => (
+              <article className={styles.offerCard} data-plan={plan.id} key={plan.id}>
+                <h3>{plan.name}</h3>
+                {plan.comingSoon && <p>Em preparação</p>}
+                <strong>R$ {plan.monthlyPrice} <small>{plan.comingSoon ? "/ mês, valor previsto" : "/ mês por perfil"}</small></strong>
+                <p>{plan.description}</p>
+                <ul>{plan.features.map((feature) => <li key={feature}>{feature}</li>)}</ul>
+                {plan.comingSoon && <p>Tarifas aplicáveis da Meta são cobradas à parte.</p>}
+                <a className={styles.pickPlan} href={"#inscricao-" + plan.id}>
+                  {plan.comingSoon ? "Entrar na lista de espera" : "Escolher " + plan.name}
+                </a>
+              </article>
+            ))}
+          </div>
+          <div className={styles.signupCard} id="inscricao">
+
+            <div>
+              <h3>Inscreva seu perfil</h3>
+              <p>Após a aprovação, você recebe por e-mail um link para criar sua senha. A inscrição não gera cobrança.</p>
+            </div>
+            <PilotSignup />
+          </div>
+          <p className={styles.comparison}>
+            Os fluxos fixos enviam as mensagens que você aprovou, sem usar tokens de IA por envio. O uso do ChatGPT na criação segue o seu plano do ChatGPT.
+          </p>
         </section>
 
         <section className={styles.faq} id="perguntas" aria-labelledby="faq-title">
@@ -132,14 +191,16 @@ export default function LandingPage() {
 
         <section className={styles.cta} aria-labelledby="cta-title">
           <h2 id="cta-title">Use seu próximo Reel para abrir conversas.</h2>
-          <Link className={styles.primary} href="/login">Acessar o Anzol <span aria-hidden="true">↗</span></Link>
+          <a className={styles.primary} href="#piloto">Quero participar do piloto <span aria-hidden="true">↑</span></a>
         </section>
       </main>
 
       <footer className={styles.footer}>
         <Brand />
-        <a href="https://github.com/diegomtd/openreply">Código no GitHub</a>
+        <Link href="/privacy">Privacidade</Link>
+        <Link href="/terms">Termos</Link>
       </footer>
+      {process.env.ANZOL_ANALYTICS === "1" && <Analytics />}
     </div>
   );
 }

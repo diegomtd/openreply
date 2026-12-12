@@ -441,7 +441,7 @@ export async function POST(request: NextRequest) {
   const [workspace, instagramAccount] = await Promise.all([
     prisma.workspace.findUnique({
       where: { id: workspaceId },
-      select: { id: true },
+      select: { id: true, commercialPlan: true },
     }),
     requestedInstagramAccountId
       ? prisma.instagramAccount.findFirst({
@@ -458,6 +458,10 @@ export async function POST(request: NextRequest) {
       { success: false, error: "Workspace not found" },
       { status: 404 }
     );
+  }
+
+  if (workspace.commercialPlan === "ESSENCIAL" && parsed.data.steps?.length) {
+    return NextResponse.json({ success: false, error: "Retornos automáticos exigem o plano Vendas." }, { status: 403 });
   }
 
   if (!instagramAccount) {
@@ -648,6 +652,12 @@ export async function PATCH(request: NextRequest) {
     steps,
     ...automationData
   } = parsed.data;
+
+  if (steps?.length && (await prisma.workspace.findUnique({
+    where: { id: workspaceId }, select: { commercialPlan: true },
+  }))?.commercialPlan === "ESSENCIAL") {
+    return NextResponse.json({ success: false, error: "Retornos automáticos exigem o plano Vendas." }, { status: 403 });
+  }
 
   // Troca de conta. Só entre contas do próprio workspace — o id vem do corpo da
   // requisição, então sem esta checagem daria para mover uma automação para a

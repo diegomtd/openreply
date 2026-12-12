@@ -35,5 +35,8 @@ export async function PATCH(request: NextRequest) {
   }
   const { accountId, flow } = parsed.data;
   const updated = await setWelcomeConfiguration(context.workspaceId, accountId, flow, context.userId);
+  if (!updated && flow.enabled) return NextResponse.json({
+    error: "Confira o perfil e o plano. Boas-vindas no Direct exigem o Vendas. Na conexão Easy, configure o fluxo pela EasyCoexistence.",
+  }, { status: 403 });
   return updated ? NextResponse.json({ flow }) : unavailable();
 }

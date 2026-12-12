@@ -80,6 +80,7 @@ export async function GET(request: NextRequest) {
         name: true,
         tokenExpiresAt: true,
         webhookSubscribed: true,
+        easyConnection: { select: { id: true } },
       },
     }),
     prisma.automation.count({ where: { workspaceId, ...accountFilter } }),

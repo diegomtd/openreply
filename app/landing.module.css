@@ -12,7 +12,7 @@
   font-family: var(--font-sans, system-ui), sans-serif;
   line-height: 1.5;
 }
-.site :is(a, button, input, summary):focus-visible {
+.site :is(a, button, input, select, summary):focus-visible {
   outline: 3px solid #247985;
   outline-offset: 4px;
 }
@@ -103,7 +103,7 @@
   text-wrap: balance;
 }
 .hero h1 {
-  max-width: 11.5ch;
+  max-width: 13ch;
   font-size: clamp(58px, 6.8vw, 102px);
   text-wrap: initial;
 }
@@ -311,9 +311,9 @@
 @media (max-width: 680px) {
   .hero {
     align-items: start;
-    min-height: max(610px, min(710px, 85svh));
+    min-height: clamp(530px, 74svh, 660px);
   }
-  .heroInner { padding-block: 38px clamp(156px, 27vw, 206px); }
+  .heroInner { padding-block: 38px clamp(116px, 27vw, 164px); }
   .heroArt img { object-position: center 70%; }
   .hero::after {
     background: linear-gradient(135deg, #081c1bf7 1%, #082221d8 39%, #08222175 64%, transparent 86%),
@@ -352,20 +352,33 @@
 }
 .followModes button[aria-pressed="true"] { background: var(--green); color: #fff; }
 .followDemo p { margin: 6px 0 0; color: var(--muted); }
-.offer {
+.plans {
   width: min(1120px, calc(100% - 64px));
   margin: 0 auto clamp(44px, 7vw, 88px);
-  padding: clamp(23px, 5vw, 54px);
-  background: #e9f2e2;
-  border: 1px solid var(--line);
-  border-radius: 16px;
   display: grid;
-  align-items: center;
-  gap: clamp(22px, 5vw, 65px);
-  grid-template-columns: minmax(0, 1fr) minmax(0, .9fr);
+  gap: 24px;
 }
-.offer h2 { font-size: clamp(34px, 5.1vw, 63px); }
-.offer p:not(.eyebrow) { color: var(--muted); margin: 10px 0 0; }
+.plansHeading p { color: var(--muted); margin-top: 12px; }
+.planGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.signupCard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  align-items: start;
+  gap: clamp(18px, 5vw, 60px);
+  padding: clamp(18px, 4vw, 38px);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #e9f2e2;
+}
+.offerCard h3, .signupCard h3 { font-size: clamp(24px, 3vw, 36px); }
+.signupCard > div > p { margin-top: 8px; color: var(--muted); }
+.signupCard .pilotSignup { padding-top: 0; border-top: 0; }
+.comparison { color: var(--muted); font-size: 14px; }
+.site .comparison a { color: var(--green); text-decoration: underline; }
 .offerCard {
   min-width: 0;
   padding: clamp(16px, 3vw, 28px);
@@ -373,14 +386,46 @@
   border-radius: 10px;
   background: #fff;
 }
-.offerCard p:not(.eyebrow) { margin: 0; font-size: 13px; }
+.offerCard p { margin: 7px 0 0; font-size: 14px; color: var(--muted); }
+.offerCard > strong { display: block; margin-top: 10px; }
 .offerCard strong { font-size: clamp(32px, 4.7vw, 50px); letter-spacing: -.04em; }
 .offerCard small { font-size: 13px; letter-spacing: 0; font-weight: 600; }
 .offerCard ul { list-style: disc; padding-left: 19px; margin: 9px 0 19px; font-size: 14px; }
 .offerCard li + li { margin-top: 5px; }
-@media (max-width: 800px) {
-  .offer {
-    width: calc(100% - 36px);
-    grid-template-columns: minmax(0, 1fr);
-  }
+.pilotSignup {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
 }
+.pilotSignup form, .pilotSignup label { display: grid; gap: 6px; }
+.pilotSignup form { gap: 12px; }
+.pilotSignup label { font-size: 14px; font-weight: 700; }
+.pilotSignup input, .pilotSignup select {
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid #9daf9f;
+  border-radius: 6px;
+  background: #fcfdfb;
+  color: var(--ink);
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 400;
+}
+.pilotSignup button { justify-self: start; }
+.pilotSignup button:disabled { cursor: wait; opacity: .65; }
+.signupCard .pilotStatus:not(:empty) { margin-top: 10px; font-weight: 700; color: var(--green); }
+.signupCard .pilotStatus[data-error="true"] { color: #9b3025; }
+@media (max-width: 800px) {
+  .plans { width: calc(100% - 36px); }
+  .signupCard { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 680px) {
+  .planGrid { grid-template-columns: minmax(0, 1fr); }
+}
+
+.offerCard { display: flex; flex-direction: column; }
+.offerCard[data-plan="VENDAS"] { border: 2px solid var(--green); background: #eff6e6; }
+.site .pickPlan { display: block; margin-top: auto; text-align:center; padding: 12px 8px; border-radius: 12px; font-weight: 700; color: var(--green); border: 1px solid var(--green); }
+.site .offerCard[data-plan="VENDAS"] .pickPlan, .site .pickPlan:hover { color: white; background: var(--green); }
+.footer { flex-wrap: wrap; gap: 12px; }

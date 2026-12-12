@@ -1,7 +1,6 @@
 import { z } from "zod";
 import type { InstagramAccount } from "@/app/generated/prisma/client";
 import { prisma } from "@/lib/db/client";
-import { windowState } from "@/lib/broadcast/window";
 import { crmWindow } from "@/lib/crm/policy";
 import {
   getAllUserMedia,
@@ -55,7 +54,6 @@ export type AgentRequest = {
   query: URLSearchParams;
   body: unknown;
   workspaceId?: string;
-  useVerifiedWindow?: boolean;
 };
 
 export type AgentResponse = { status: number; body: unknown };
@@ -111,13 +109,13 @@ function accountSummary(a: InstagramAccount) {
   };
 }
 
-function workspaceFilter(authorizedWorkspaceId?: string) {
-  const workspaceId = authorizedWorkspaceId ?? process.env.OPENREPLY_AGENT_WORKSPACE_ID;
-  return workspaceId ? { workspaceId } : {};
+function workspaceFilter(workspaceId: string) {
+  if (!workspaceId.trim()) throw new Error("Empresa obrigatória");
+  return { workspaceId };
 }
 
 /** Aceita o id interno, o id do Instagram ou o @ da conta. */
-async function findAccount(ref: string, workspaceId: string | undefined) {
+async function findAccount(ref: string, workspaceId: string) {
   const handle = ref.replace(/^@/, "");
   return prisma.instagramAccount.findFirst({
     where: {
@@ -282,14 +280,11 @@ async function listRecentComments(account: InstagramAccount, token: string, quer
 
 function conversationWindow(
   contact: { lastInboundAt: Date | null; lastInboundMessageAt: Date | null } | null | undefined,
-  useVerifiedWindow: boolean
 ) {
-  return useVerifiedWindow
-    ? crmWindow(contact?.lastInboundMessageAt ?? null, new Date())
-    : windowState(contact?.lastInboundAt);
+  return crmWindow(contact?.lastInboundMessageAt ?? null, new Date());
 }
 
-async function listConversations(account: InstagramAccount, token: string, useVerifiedWindow: boolean) {
+async function listConversations(account: InstagramAccount, token: string) {
   const raw = await getConversations(token, account.instagramId);
   const igsids = raw
     .map((c) => c.participants?.data?.find((p) => p.id !== account.instagramId)?.id)
@@ -306,7 +301,7 @@ async function listConversations(account: InstagramAccount, token: string, useVe
       const other = c.participants?.data?.find((p) => p.id !== account.instagramId) ?? null;
       const contact = other ? byIgsid.get(other.id) : undefined;
       const last = c.messages?.data?.[0] ?? null;
-      const win = conversationWindow(contact, useVerifiedWindow);
+      const win = conversationWindow(contact);
       return {
         id: c.id,
         contact: other ? { id: other.id, username: other.username ?? null } : null,
@@ -343,7 +338,7 @@ async function getThread(account: InstagramAccount, token: string, conversationI
   });
 }
 
-async function sendDm(account: InstagramAccount, body: unknown, useVerifiedWindow: boolean) {
+async function sendDm(account: InstagramAccount, body: unknown) {
   const parsed = dmBody.safeParse(body);
   if (!parsed.success) return fail(400, "Body must be { recipientId, text }.");
   const { recipientId, text } = parsed.data;
@@ -352,10 +347,11 @@ async function sendDm(account: InstagramAccount, body: unknown, useVerifiedWindo
     where: {
       instagramAccountId_igsid: { instagramAccountId: account.id, igsid: recipientId },
     },
-    select: { lastInboundAt: true, lastInboundMessageAt: true, optedOut: true },
+    select: { lastInboundAt: true, lastInboundMessageAt: true, optedOut: true, crmPaused: true },
   });
+  if (contact?.crmPaused) return fail(409, "Automação pausada.");
   if (contact?.optedOut) return fail(409, "Contact opted out. Not sending.");
-  const win = conversationWindow(contact, useVerifiedWindow);
+  const win = conversationWindow(contact);
   if (!win.open) {
     return fail(
       409,
@@ -504,7 +500,7 @@ async function discoverProfile(
   });
 }
 
-async function listLogs(query: URLSearchParams, workspaceId: string | undefined) {
+async function listLogs(query: URLSearchParams, workspaceId: string) {
   const since = query.get("since");
   const sinceDate = since ? new Date(since) : null;
   const logs = await prisma.dmLog.findMany({
@@ -608,7 +604,9 @@ async function publishLimit(account: InstagramAccount, token: string) {
 }
 
 export async function handleAgentRequest(req: AgentRequest): Promise<AgentResponse> {
-  const { method, path, query, body, workspaceId, useVerifiedWindow = false } = req;
+  const { method, path, query, body } = req;
+  const workspaceId = req.workspaceId?.trim();
+  if (!workspaceId) return fail(503, "Agente sem empresa vinculada.");
   const [root, accountRef, resource, id, action] = path;
 
   try {
@@ -643,6 +641,9 @@ export async function handleAgentRequest(req: AgentRequest): Promise<AgentRespon
     if (method === "POST" && resource === "contacts" && id && action === "tags") {
       return await tagContact(account, decodeURIComponent(id), body);
     }
+    if (account.accessToken === "") {
+      return fail(409, "Perfil conectado pela EasyCoexistence. Use as operações Easy para este perfil.");
+    }
     // Automações não chamam a Meta: não precisam do token decifrado.
     if (resource === "automations") {
       if (method === "GET" && !id) return await listAutomations(account);
@@ -658,7 +659,7 @@ export async function handleAgentRequest(req: AgentRequest): Promise<AgentRespon
     }
 
     if (method === "POST" && resource === "messages" && !id) {
-      return await sendDm(account, body, useVerifiedWindow);
+      return await sendDm(account, body);
     }
 
     const token = decryptToken(account.accessToken);
@@ -666,7 +667,7 @@ export async function handleAgentRequest(req: AgentRequest): Promise<AgentRespon
     if (method === "GET") {
       if (resource === "media" && !id) return await listMedia(account, token, query);
       if (resource === "comments" && !id) return await listRecentComments(account, token, query);
-      if (resource === "conversations" && !id) return await listConversations(account, token, useVerifiedWindow);
+      if (resource === "conversations" && !id) return await listConversations(account, token);
       if (resource === "conversations" && id) return await getThread(account, token, id);
       if (resource === "insights" && !id) return await accountInsights(account, token, query);
       if (resource === "publish" && id) return await publishStatus(token, decodeURIComponent(id));

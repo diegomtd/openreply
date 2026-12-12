@@ -1,3 +1,4 @@
+import { processEasyRelayJobs } from "../lib/easy-instagram/relay-worker";
 import { createDMWorker } from "@/lib/queue/dm-worker";
 import { recordWorkerHeartbeat } from "@/lib/ops/worker-health";
 import { reconcileComments } from "@/lib/polling/comment-reconciler";
@@ -46,6 +47,14 @@ async function poll() {
 setTimeout(() => void poll(), 10_000);
 const pollTimer = setInterval(() => void poll(), POLL_INTERVAL_MS);
 
+let relayRun: Promise<void> | null = null;
+const relayTimer = setInterval(() => {
+  if (relayRun) return;
+  relayRun = processEasyRelayJobs()
+    .catch(() => { console.error("[Easy] Falha ao processar fila de eventos."); })
+    .finally(() => { relayRun = null; });
+}, 1500);
+
 let crmRun: Promise<void> | null = null;
 const crmTimer = setInterval(() => {
   if (crmRun) return;
@@ -59,7 +68,8 @@ async function shutdown(signal: string) {
   clearInterval(heartbeatTimer);
   clearInterval(pollTimer);
   clearInterval(crmTimer);
-  await Promise.all([worker.close(), crmRun]);
+  clearInterval(relayTimer);
+  await Promise.all([worker.close(), crmRun, relayRun]);
   process.exit(0);
 }
 

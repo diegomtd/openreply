@@ -51,7 +51,7 @@ interface DashboardStats {
   clicksThisMonth: number;
   totalClicks: number;
   ctrThisMonth: number;
-  instagramAccounts: AccountOption[];
+  instagramAccounts: (AccountOption & { easyConnection?: { id: string } | null })[];
   selectedInstagramAccountId: string | null;
   topKeywords: { keyword: string; count: number }[];
   dailyDMs: { date: string; count: number }[];
@@ -113,6 +113,20 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-8">
+      {stats && (!connectedCount || !stats.contactsCount) && (
+        <section className="panel rounded-xl p-5">
+          <p className="text-sm font-semibold text-accent">Primeiros passos no Anzol</p>
+          <h2 className="mt-2 text-xl font-semibold">{!connectedCount ? "Conecte seu Instagram profissional" : "Teste a primeira conversa"}</h2>
+          <p className="my-3 text-sm text-muted">{!connectedCount
+            ? "Autorize o perfil da loja e confira o recebimento de uma mensagem de teste."
+            : "Escolha um Reel, defina uma palavra e simule o comentário antes de ativar. Pela Easy, crie a campanha nas configurações."}</p>
+          <div className="flex flex-wrap gap-4 text-sm text-accent">
+            <Link href="/settings">{!connectedCount ? "Conectar meu perfil" : "Configurar campanha pela Easy"}</Link>
+            {stats.instagramAccounts.some((account) => !account.easyConnection) && <Link href="/campaigns/new">Campanha pela Meta direta</Link>}
+            <Link href="/crm">Ver oportunidades</Link>
+          </div>
+        </section>
+      )}
       {/* Greeting header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>

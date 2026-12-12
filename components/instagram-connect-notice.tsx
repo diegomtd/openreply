@@ -29,6 +29,11 @@ const MESSAGES: Record<string, { tone: Tone; title: string; detail: string }> = 
     detail:
       "Só o dono e os administradores do workspace podem conectar uma conta do Instagram.",
   },
+  profile_limit: {
+    tone: "warning",
+    title: "Seu plano inclui um perfil",
+    detail: "Para renovar a conexão, selecione o mesmo Instagram. Fale com a equipe do Anzol antes de trocar de perfil.",
+  },
   already_connected: {
     tone: "warning",
     title: "Conta já conectada",

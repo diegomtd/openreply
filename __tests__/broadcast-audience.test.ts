@@ -16,7 +16,7 @@ describe("audienceWhere", () => {
     // manda DM para fora da janela e a conta entra em risco.
     const where = audienceWhere("w1", BASE, NOW);
 
-    expect(where.lastInboundAt).toEqual({ gte: windowCutoff(NOW) });
+    expect(where.lastInboundMessageAt).toEqual({ gt: windowCutoff(NOW), lte: NOW });
   });
 
   it("sempre exclui quem pediu para parar", () => {
@@ -80,8 +80,8 @@ describe("expiringSoonWhere", () => {
 
     expect(where.optedOut).toBe(false);
     expect(where.tags).toEqual({ hasEvery: ["cliente"] });
-    expect(where.lastInboundAt).toEqual({
-      gte: windowCutoff(NOW),
+    expect(where.lastInboundMessageAt).toEqual({
+      gt: windowCutoff(NOW),
       lte: expiringSoonCutoff(NOW),
     });
   });
@@ -93,7 +93,7 @@ describe("ignoringWindowWhere", () => {
     // Se soltasse o opt-out junto, o número contaria gente que pediu para parar.
     const where = ignoringWindowWhere("w1", { ...BASE, tags: ["cliente"] });
 
-    expect(where.lastInboundAt).toBeUndefined();
+    expect(where.lastInboundMessageAt).toBeUndefined();
     expect(where.optedOut).toBe(false);
     expect(where.tags).toEqual({ hasEvery: ["cliente"] });
     expect(where.workspaceId).toBe("w1");
