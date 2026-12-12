@@ -230,6 +230,22 @@ export async function changePlatformWorkspacePlan(form: FormData) {
   finish(changed ? "saved" : "changed", "workspaces");
 }
 
+export async function retryRelay(form: FormData) {
+  const actorUserId = await requireOperator();
+  const id = String(form.get("id") ?? "");
+  if (!/^[a-f0-9]{64}$/.test(id)) finish("invalid", "fila-easy");
+  const changed = await prisma.$transaction(async (tx) => {
+    const result = await tx.easyRelayJob.updateMany({
+      where: { id, failedAt: { not: null }, completedAt: null, encrypted: { not: null } },
+      data: { failedAt: null, attempts: 0, nextRunAt: new Date() },
+    });
+    if (!result.count) return false;
+    await auditPlatformAction(tx, { actorUserId, subjectId: id, action: "easy.retried" });
+    return true;
+  });
+  finish(changed ? "saved" : "changed", "fila-easy");
+}
+
 export async function approvePilot(form: FormData) {
   const actorUserId = await requireOperator();
   if (!accessOrigin()) finish("mailOffline", "inscricoes-piloto");

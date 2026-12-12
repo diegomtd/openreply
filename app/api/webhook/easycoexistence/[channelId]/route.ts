@@ -1,8 +1,8 @@
 import { prisma } from "@/lib/db/client";
-import { decryptToken } from "@/lib/meta/oauth";
+import { createHash } from "node:crypto";
+import { decryptToken, encryptToken } from "@/lib/meta/oauth";
 import { channelIdSchema } from "@/lib/easy-instagram/client";
 import { easyRelayEnvelope, readEasyRelayBody, verifyEasyRelay } from "@/lib/easy-instagram/relay";
-import { saveEasyInstagramEvents } from "@/lib/easy-instagram/inbox";
 
 export const runtime = "nodejs";
 
@@ -16,7 +16,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cha
     select: {
       signingSecret: true,
       account: {
-        select: { id: true, workspaceId: true, instagramId: true, workspace: { select: { optOutKeywords: true } } },
+        select: { id: true, workspaceId: true, instagramId: true },
       },
     },
   });
@@ -41,11 +41,19 @@ export async function POST(request: Request, { params }: { params: Promise<{ cha
       input.data.entry.id !== channel.account.instagramId) return new Response(null, { status: 403 });
 
   try {
-    await saveEasyInstagramEvents(channel.account, input.data.entry, now);
-    await prisma.easyInstagramChannel.updateMany({
-      where: { id: key.data, OR: [{ lastEventAt: null }, { lastEventAt: { lt: now } }] },
-      data: { lastEventAt: now },
-    });
+    // Só confirmar depois do commit. Guardar apenas os campos validados.
+    const payload = JSON.stringify(input.data);
+    const id = createHash("sha256").update(payload).digest("hex");
+    await prisma.$transaction([
+      prisma.easyRelayJob.createMany({
+        data: [{ id, channelId: key.data, encrypted: encryptToken(payload), createdAt: now }],
+        skipDuplicates: true,
+      }),
+      prisma.easyInstagramChannel.updateMany({
+        where: { id: key.data, OR: [{ lastEventAt: null }, { lastEventAt: { lt: now } }] },
+        data: { lastEventAt: now },
+      }),
+    ]);
     return new Response(null, { status: 204 });
   } catch {
     await prisma.operationalEvent.create({

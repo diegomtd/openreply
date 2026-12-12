@@ -159,24 +159,37 @@ export async function POST(request: NextRequest) {
 
   try {
     const accessToken = decryptToken(account.accessToken);
-    await prisma.$transaction(async (tx) => {
+    const held = await prisma.$transaction(async (tx) => {
       const where = { workspaceId, instagramAccountId: account.id, igsid: recipientId };
       await tx.contact.updateMany({
         where: { ...where, crmFollowUps: { some: { automatic: true, status: { in: ["SCHEDULED", "SENDING"] } } } },
         data: { crmPaused: true },
       });
-      await tx.crmFollowUp.updateMany({
+      const items = await tx.crmFollowUp.updateManyAndReturn({
         where: { status: "SCHEDULED", automatic: true, contact: where },
-        data: { status: "CANCELLED", reason: "A equipe assumiu o atendimento no Direct." },
+        data: { status: "REVIEW", reason: "Confira se a resposta manual chegou antes de retomar o contato." },
+        select: { id: true },
       });
+      const sending = await tx.crmFollowUp.count({ where: { status: "SENDING", automatic: true, contact: where } });
+      return { items, sending };
     });
+    if (held.sending) return NextResponse.json({
+      success: false, error: "Há um retorno em envio. Confira a conversa antes de responder.",
+    }, { status: 409 });
 
     const result = await sendDirectMessage(
       accessToken,
       account.instagramId,
       recipientId,
-      text
+      text,
+      AbortSignal.timeout(12_000),
     );
+    if (held.items.length) {
+      await prisma.crmFollowUp.updateMany({
+        where: { id: { in: held.items.map(item => item.id) }, status: "REVIEW" },
+        data: { status: "CANCELLED", reason: "A equipe respondeu no Direct." },
+      }).catch(() => { console.error("[CRM] Revisar retornos após resposta manual."); });
+    }
     return NextResponse.json({ success: true, data: result });
   } catch (err) {
     console.error("[Conversations] Send error:", err);

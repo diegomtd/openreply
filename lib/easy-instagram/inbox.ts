@@ -47,12 +47,12 @@ export async function saveEasyInstagramEvents(
           where: { id: contact.id, OR: [{ lastInboundMessageAt: null }, { lastInboundMessageAt: { lt: inbound } }] },
           data: { lastInboundAt: inbound, lastInboundMessageAt: inbound },
         });
-        if (message.text && isOptOutMessage(message.text, account.workspace.optOutKeywords)) {
-          await tx.contact.update({
-            where: { id: contact.id },
-            data: { optedOut: true, optedOutAt: inbound, optedOutReason: "Solicitação pelo Direct" },
-          });
-        }
+      }
+      if (!fromMe && message.text && isOptOutMessage(message.text, account.workspace.optOutKeywords)) {
+        await tx.contact.update({
+          where: { id: contact.id },
+          data: { optedOut: true, optedOutAt: inbound ?? now, optedOutReason: "Solicitação pelo Direct" },
+        });
       }
       if (!fromMe && (ref || ad)) {
         await tx.contact.updateMany({

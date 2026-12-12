@@ -844,7 +844,23 @@ model EasyInstagramConnectSession {
   @@index([workspaceId, userId])
 }
 
+model EasyRelayJob {
+  id          String   @id
+  channelId   String
+  channel     EasyInstagramChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  encrypted   String?
+  createdAt   DateTime @default(now())
+  nextRunAt   DateTime @default(now())
+  attempts    Int      @default(0)
+  completedAt DateTime?
+  failedAt    DateTime?
+
+  @@index([completedAt, failedAt, nextRunAt])
+  @@index([channelId, createdAt])
+}
+
 model EasyInstagramChannel {
+  jobs             EasyRelayJob[]
   id               String    @id
   accountId        String    @unique
   signingSecret    String?

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Image from "next/image";
+import { Analytics } from "@vercel/analytics/next";
 import Link from "next/link";
 import { LandingDemo } from "./landing-demo";
 import { LandingStory } from "./landing-story";
@@ -199,6 +200,7 @@ export default function LandingPage() {
         <Link href="/privacy">Privacidade</Link>
         <Link href="/terms">Termos</Link>
       </footer>
+      {process.env.ANZOL_ANALYTICS === "1" && <Analytics />}
     </div>
   );
 }

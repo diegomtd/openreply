@@ -272,6 +272,14 @@ async function verifyEasyRelay() {
   assert.equal((await send("invalid")).status, 401);
   assert.equal((await send(sig)).status, 204);
   assert.equal((await send(sig)).status, 204);
+  for (let n = 0; n < 60; n++) {
+    if (await prisma.easyRelayJob.count({ where: { channelId, completedAt: { not: null } } })) break;
+    await delay(250);
+  }
+  const jobs = await prisma.easyRelayJob.findMany({ where: { channelId } });
+  assert.equal(jobs.length, 1);
+  assert.ok(jobs[0].completedAt, "O worker precisa processar o evento Easy.");
+  assert.equal(jobs[0].encrypted, null);
   const stored = await prisma.easyInstagramMessage.findMany({
     where: { instagramAccountId: accountId }, include: { contact: true },
   });

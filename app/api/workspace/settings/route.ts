@@ -16,9 +16,7 @@ import {
 const SETTINGS_SELECT = {
   contactCooldownHours: true,
   optOutKeywords: true,
-
   uiAcento: true,
-
 } as const;
 
 export async function GET() {
@@ -53,10 +51,7 @@ const patchSchema = z.strictObject({
     .array(z.string().trim().min(1).max(40))
     .max(20)
     .optional(),
-
-
   uiAcento: z.enum(ACENTO_IDS).optional(),
-
 });
 
 export async function PATCH(request: NextRequest) {

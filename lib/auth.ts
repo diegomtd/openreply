@@ -74,9 +74,9 @@ export const authConfig = {
       if (!user.email) return false;
       const existing = await prisma.user.findUnique({
         where: { email: user.email.trim().toLowerCase() },
-        select: { suspendedAt: true },
+        select: { suspendedAt: true, pilotApplication: { select: { activatedAt: true } } },
       });
-      if (existing) return !existing.suspendedAt;
+      if (existing) return !existing.suspendedAt && (!existing.pilotApplication || !!existing.pilotApplication.activatedAt);
       const invitation = await prisma.workspaceInvitation.findFirst({
         where: { email: user.email.trim().toLowerCase(), status: "PENDING", expiresAt: { gt: new Date() } },
         select: { id: true },

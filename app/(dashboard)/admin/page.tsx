@@ -37,6 +37,7 @@ const statuses: Record<string, string> = {
   changed: "O registro mudou ou saiu do período permitido. Confira o estado atual.",
 };
 const auditLabels: Record<string, string> = {
+  "easy.retried": "Reprocessamento da Easy",
   "pilot.approved": "Piloto aprovado",
   "pilot.email": "Convite de ativação",
   "user.recovery": "Recuperação de acesso",

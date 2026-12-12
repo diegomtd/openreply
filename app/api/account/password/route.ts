@@ -50,7 +50,7 @@ export async function POST(request: NextRequest) {
 
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { passwordHash: true, authVersion: true },
+    select: { passwordHash: true, authVersion: true, email: true },
   });
 
   // Só exige a senha atual de quem já tem uma. Quem só usava o link mágico
@@ -70,11 +70,17 @@ export async function POST(request: NextRequest) {
   }
 
   const passwordHash = await hashPassword(parsed.data.newPassword);
-  const changed = await prisma.user.updateMany({
-    where: { id: userId, authVersion: user.authVersion, suspendedAt: null },
-    data: { passwordHash, authVersion: { increment: 1 } },
+  const changed = await prisma.$transaction(async (tx) => {
+    await tx.passwordLink.deleteMany({ where: { userId } });
+    const current = await tx.user.updateMany({
+      where: { id: userId, authVersion: user.authVersion, suspendedAt: null },
+      data: { passwordHash, authVersion: { increment: 1 } },
+    });
+    if (!current.count) return false;
+    if (user.email) await tx.verificationToken.deleteMany({ where: { identifier: user.email } });
+    return true;
   });
-  if (!changed.count) return NextResponse.json({ success: false, error: "Entre novamente." }, { status: 409 });
+  if (!changed) return NextResponse.json({ success: false, error: "Entre novamente." }, { status: 409 });
 
   return NextResponse.json({ success: true });
 }
