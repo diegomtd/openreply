@@ -2,6 +2,7 @@ import { strict as assert } from "node:assert";
 import { mkdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import pg from "pg";
 
 const dependency = process.env.ANZOL_BROWSER_MODULE;
 if (!dependency) throw new Error("Defina ANZOL_BROWSER_MODULE com o módulo Playwright do teste.");
@@ -20,6 +21,8 @@ console.log("Arte da história: " + media.mobile + " bytes no celular e " + (med
 const { chromium } = await import(pathToFileURL(dependency).href);
 const browser = await chromium.launch();
 const baseUrl = "http://127.0.0.1:3000/";
+const pilotEmail = "piloto-landing-ci@example.com";
+const pilotUsername = "loja.anzol_ci";
 
 async function seek(page, id, index) {
   await page.locator("#" + id).evaluate((element) => {
@@ -59,6 +62,11 @@ try {
     if (capture && width !== 768) {
       await page.screenshot({ path: join(capture, "abertura-" + width + ".png"), animations: "disabled" });
     }
+    const pilotCta = page.locator('[aria-labelledby="hero-title"]').getByRole("link", { name: "Quero participar do piloto" });
+    assert.equal(await pilotCta.getAttribute("href"), "#piloto");
+    await pilotCta.click();
+    assert.equal(new URL(page.url()).hash, "#piloto");
+
     await page.getByRole("link", { name: "Veja uma venda acontecer" }).click();
     const stage = page.locator("[data-story-stage]");
     const sound = page.getByRole("button", { name: "Ativar som" });
@@ -89,7 +97,7 @@ try {
       }
     }
 
-    await page.getByRole("link", { name: "Ir para o simulador" }).click();
+    await page.getByRole("link", { name: "Teste você mesmo" }).click();
     await page.getByLabel("Comentário na publicação").fill("Qual é o endereço?");
     const run = page.getByRole("button", { name: "Testar", exact: true });
     await run.click();
@@ -107,11 +115,40 @@ try {
 
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false,
       "A página não deve produzir rolagem horizontal em " + width + "px.");
-    await page.getByRole("heading", { name: "Comece com um perfil." }).waitFor();
-    assert.equal(await page.getByRole("link", { name: "Acessar o Anzol" }).first().getAttribute("href"), "/login");
+    await page.getByRole("heading", { name: "Escolha o plano para seu Direct." }).waitFor();
+    for (const name of ["Essencial", "Vendas", "Operação"]) {
+      await page.getByRole("heading", { name, exact: true }).waitFor();
+    }
+    const pilot = page.getByRole("form", { name: "Inscrição no piloto" });
+    await pilot.getByLabel("Plano de interesse").selectOption(width === 390 ? "ESSENCIAL" : "VENDAS");
+    const email = pilot.getByLabel("E-mail para contato");
+    const profile = pilot.getByLabel("Seu perfil no Instagram");
+    const submit = pilot.getByRole("button", { name: "Enviar inscrição" });
+    await email.fill(pilotEmail.toUpperCase());
+    if (width === 390) {
+      await profile.fill("nome com espaço");
+      await submit.click();
+      await page.getByText("Confira o e-mail e o nome de usuário do Instagram.").waitFor();
+      assert.equal(await email.inputValue(), pilotEmail.toUpperCase());
+    }
+    await profile.fill("@Loja.Anzol_CI");
+    await submit.click();
+    await page.getByText("Inscrição recebida.", { exact: false }).waitFor();
+    assert.equal(await page.getByRole("link", { name: "Entrar", exact: true }).getAttribute("href"), "/login");
     assert.deepEqual(errors, []);
     console.log("História e demonstração validadas em Chromium: " + width + "px");
     await context.close();
+  }
+
+  const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+  try {
+    const { rows } = await pool.query(
+      'SELECT "email", "instagramUsername", "requestedPlan" FROM "PilotApplication"',
+    );
+    assert.deepEqual(rows, [{ email: pilotEmail, instagramUsername: pilotUsername, requestedPlan: "VENDAS" }]);
+    console.log("Inscrição no piloto persistida, normalizada e sem duplicidade após três envios.");
+  } finally {
+    await pool.end();
   }
 
   const reduced = await browser.newContext({

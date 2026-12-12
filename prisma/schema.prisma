@@ -81,6 +81,7 @@ model Workspace {
 
   usagePeriodStart  DateTime @default(now())
   dmsSentThisPeriod Int      @default(0)
+  commercialPlan  InstagramPlan?
 
   /// Anti-flood across every automation in the workspace: one person receives at
   /// most one automated DM per this many hours, no matter how many campaigns
@@ -895,4 +896,20 @@ model PlatformFeatureOverride {
 
   @@id([featureKey, workspaceId])
   @@index([workspaceId])
+}
+
+enum InstagramPlan {
+  ESSENCIAL
+  VENDAS
+}
+
+model PilotApplication {
+  id                String   @id @default(cuid())
+  email             String
+  instagramUsername String
+  requestedPlan     String?
+  createdAt         DateTime @default(now())
+
+  @@unique([email, instagramUsername])
+  @@index([createdAt, id])
 }

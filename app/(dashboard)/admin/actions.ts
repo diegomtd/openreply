@@ -10,6 +10,7 @@ import { hasPlatformAccess } from "@/lib/platform/access";
 import { auditPlatformAction } from "@/lib/platform/audit";
 import { PLATFORM_FEATURES, type PlatformFeatureKey } from "@/lib/platform/features";
 import { platformOfferInput } from "@/lib/platform/offers";
+import { instagramPlanIds, pilotPlanLabel } from "@/lib/billing/plans";
 
 async function requireOperator() {
   const userId = await getCurrentUserId();
@@ -200,4 +201,30 @@ export async function changePlatformFeature(form: FormData) {
     return true;
   });
   finish(saved ? "saved" : "invalid", "recursos");
+}
+
+const workspacePlanPatch = z.object({
+  workspaceId: z.string().trim().min(1).max(150),
+  plan: z.enum(["PILOTO", ...instagramPlanIds]),
+});
+
+export async function changePlatformWorkspacePlan(form: FormData) {
+  const actorUserId = await requireOperator();
+  const input = workspacePlanPatch.safeParse({
+    workspaceId: form.get("workspaceId"), plan: form.get("plan"),
+  });
+  if (!input.success) finish("invalid", "workspaces");
+
+  const { workspaceId, plan } = input.data;
+  const commercialPlan = plan === "PILOTO" ? null : plan;
+  const changed = await prisma.$transaction(async (tx) => {
+    const updated = await tx.workspace.updateMany({ where: { id: workspaceId }, data: { commercialPlan } });
+    if (!updated.count) return false;
+    await auditPlatformAction(tx, {
+      actorUserId, workspaceId, subjectId: workspaceId, action: "workspace.plan.changed",
+      detail: pilotPlanLabel(commercialPlan),
+    });
+    return true;
+  });
+  finish(changed ? "saved" : "changed", "workspaces");
 }

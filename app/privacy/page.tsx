@@ -21,7 +21,8 @@ export default function PrivacyPage() {
           billing metadata, connected Instagram account identifiers, encrypted
           Instagram access tokens, campaign settings, webhook payloads,
           comments needed to process campaigns, delivery logs, and operational
-          diagnostics.
+          diagnostics. If you apply to the Anzol pilot, we collect the email
+          address and Instagram username you submit.
         </p>
       </section>
 
@@ -31,7 +32,8 @@ export default function PrivacyPage() {
           We use this data to authenticate users, connect Instagram
           integrations, match comment keywords, send private replies through the
           official Meta APIs, prevent duplicate sends, troubleshoot failures,
-          and protect the service.
+          and protect the service. We use pilot application details to contact
+          applicants about joining the pilot.
         </p>
       </section>
 
