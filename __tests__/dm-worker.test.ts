@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
 
 const {
   mockPrisma,
@@ -237,6 +237,10 @@ function createMockPostbackJob(
     attemptsMade: 0,
   };
 }
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -566,6 +570,7 @@ describe("DM Worker — Full Pipeline", () => {
   });
 
   it("should deliver tracked links as web_url buttons (one or two)", async () => {
+    vi.stubEnv("NEXTAUTH_URL", "https://anzol.test/");
     mockPrisma.automation.findMany.mockResolvedValue([
       {
         ...mockAutomation,
@@ -597,8 +602,8 @@ describe("DM Worker — Full Pipeline", () => {
       "comment_555",
       "Hey commenter_user! Here is the offer:",
       [
-        { title: "Get offer", url: "http://localhost:3000/r/abc123?c=contact_1" },
-        { title: "Book a call", url: "http://localhost:3000/r/def456?c=contact_1" },
+        { title: "Get offer", url: "https://anzol.test/r/abc123?c=contact_1" },
+        { title: "Book a call", url: "https://anzol.test/r/def456?c=contact_1" },
       ]
     );
   });
@@ -656,6 +661,7 @@ describe("DM Worker — Full Pipeline", () => {
   });
 
   it("should skip the prompt and send the link when the commenter already follows", async () => {
+    vi.stubEnv("NEXTAUTH_URL", undefined);
     mockGetUserFollowStatus.mockResolvedValue(true); // already following
     mockPrisma.automation.findMany.mockResolvedValue([
       {

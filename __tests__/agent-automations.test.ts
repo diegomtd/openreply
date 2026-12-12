@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // O agente de Comentários monta a automação de cada post. Estes testes travam o
 // que não pode quebrar: nasce desligada, só liga com a chave de ambiente, e não
@@ -29,9 +29,12 @@ const row = (over: Record<string, unknown> = {}) => ({
 });
 const valido = { name: "Reel Firma", postId: "p1", keywords: ["firma", "firmahq"], dmMessage: "Te mandei o link 👇", linkUrl: "https://firmahq.oceanoazul.tech/", publicReplies: ["Te chamei no direct!"] };
 
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.unstubAllEnvs();
   mockPrisma.instagramAccount.findFirst.mockResolvedValue(account);
   mockPrisma.automation.findMany.mockResolvedValue([]);
   mockPrisma.automation.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => row({ ...data, id: "novo" }));
@@ -134,12 +137,17 @@ describe("automações pela API de agentes", () => {
   });
 
   it("pausa sempre; liga só com OPENREPLY_AGENT_CAN_ACTIVATE=1", async () => {
+    vi.stubEnv("OPENREPLY_AGENT_CAN_ACTIVATE", undefined);
     mockPrisma.automation.findFirst.mockResolvedValue(row({ isActive: true }));
     mockPrisma.automation.update.mockImplementation(async ({ data }: { data: { isActive: boolean } }) => row(data));
     expect((await req("POST", "accounts/acc1/automations/a1/pause")).status).toBe(200);
     expect((await req("POST", "accounts/acc1/automations/a1/activate")).status).toBe(403);
+    vi.stubEnv("OPENREPLY_AGENT_CAN_ACTIVATE", "0");
+    expect((await req("POST", "accounts/acc1/automations/a1/activate")).status).toBe(403);
+    expect(mockPrisma.automation.update).toHaveBeenCalledTimes(1);
     vi.stubEnv("OPENREPLY_AGENT_CAN_ACTIVATE", "1");
     expect((await req("POST", "accounts/acc1/automations/a1/activate")).status).toBe(200);
+    expect(mockPrisma.automation.update).toHaveBeenCalledTimes(2);
   });
 
   it("não mexe em automação de outra conta", async () => {
