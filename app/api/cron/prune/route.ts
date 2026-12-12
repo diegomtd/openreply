@@ -50,6 +50,7 @@ export async function GET(request: NextRequest) {
 
   // Sequential on purpose: three concurrent bulk DELETEs on a one-core VPS is
   // how a cron job takes the web app down with it.
+  await prisma.passwordLink.deleteMany({ where: { expiresAt: { lte: new Date() } } });
   const webhookEvents = await prisma.webhookEvent.deleteMany({
     where: { createdAt: { lt: daysAgo(webhookDays) } },
   });

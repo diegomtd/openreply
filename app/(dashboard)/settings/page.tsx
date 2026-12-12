@@ -284,6 +284,7 @@ export default function SettingsPage() {
     setCurrentPassword("");
     setNewPassword("");
     setPasswordSaved(true);
+    window.location.replace("/login?mode=senha&saved=1");
   }
 
   if (loading) {

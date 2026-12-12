@@ -37,7 +37,7 @@ export async function submitPilotApplication(
     const { email, instagramUsername, requestedPlan } = parsed.data;
     await prisma.$transaction([
       prisma.pilotApplication.createMany({ data: parsed.data, skipDuplicates: true }),
-      prisma.pilotApplication.updateMany({ where: { email, instagramUsername }, data: { requestedPlan } }),
+      prisma.pilotApplication.updateMany({ where: { email, instagramUsername, approvedAt: null }, data: { requestedPlan } }),
     ]);
     return { status: "received" };
   } catch {

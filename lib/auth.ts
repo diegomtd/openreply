@@ -1,3 +1,5 @@
+import { sendEmail } from "@/lib/email/send";
+import { accessOrigin, reserveMail } from "@/lib/auth/activation";
 import NextAuth, { type NextAuthConfig } from "next-auth";
 import Resend from "next-auth/providers/resend";
 import Credentials from "next-auth/providers/credentials";
@@ -15,6 +17,15 @@ export const authConfig = {
     Resend({
       apiKey: process.env.RESEND_API_KEY ?? "missing-resend-api-key",
       from: process.env.EMAIL_FROM ?? "Anzol <login@example.com>",
+      maxAge: 15 * 60,
+      async sendVerificationRequest({ identifier, url }) {
+        const origin = accessOrigin();
+        if (!origin || new URL(url).origin !== origin) throw new Error("Origem de login indisponível");
+        if (!await reserveMail(identifier, "magic")) return;
+        const result = await sendEmail({ to: identifier, subject: "Entre no Anzol",
+          text: "Seu link de acesso vale por 15 minutos.\n\n" + url + "\n\nSe você não solicitou o acesso, ignore o e-mail." });
+        if (!result.sent) throw new Error("E-mail de acesso indisponível");
+      },
     }),
     // Login com e-mail e senha, para quem foi convidado direto (Configurações
     // → Time → "Criar acesso direto") sem depender de receber e clicar num
@@ -65,7 +76,12 @@ export const authConfig = {
         where: { email: user.email.trim().toLowerCase() },
         select: { suspendedAt: true },
       });
-      return !existing?.suspendedAt;
+      if (existing) return !existing.suspendedAt;
+      const invitation = await prisma.workspaceInvitation.findFirst({
+        where: { email: user.email.trim().toLowerCase(), status: "PENDING", expiresAt: { gt: new Date() } },
+        select: { id: true },
+      });
+      return Boolean(invitation);
     },
     async jwt({ token, user }) {
       if (!token.sub) return null;

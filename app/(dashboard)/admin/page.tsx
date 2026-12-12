@@ -1,3 +1,4 @@
+import { ActivationSummary } from "./activation-summary";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Prisma } from "@/app/generated/prisma/client";
@@ -16,7 +17,7 @@ import {
   changePlatformWorkspacePlan,
   changePlatformOfferStatus,
   changePlatformUserName,
-  changePlatformUserStatus,
+  changePlatformUserStatus, approvePilot, sendUserRecovery,
   createPlatformOffer,
   changePlatformFeature,
 } from "./actions";
@@ -26,11 +27,19 @@ const field = "min-w-0 rounded-lg border border-border bg-surface px-2.5 py-2 te
 const button = "rounded-lg border border-border px-3 py-2 text-sm font-medium hover:border-accent";
 const statuses: Record<string, string> = {
   saved: "Alteração registrada.",
+  sent: "O serviço de e-mail aceitou o link. Ele vale por 30 minutos.",
+  exists: "Cadastro já existente ou alterado. Confira o usuário e o plano antes de tentar novamente.",
+  mailOffline: "Confira o remetente, a chave do Resend e o domínio HTTPS antes de aprovar.",
+  unavailable: "Envio indisponível. Confira o cadastro e reenvie o acesso.",
+  limited: "Espere um minuto antes de reenviar.",
   invalid: "Confira os campos, o link e o período informado.",
   protected: "A conta ou o vínculo escolhido tem acesso protegido.",
   changed: "O registro mudou ou saiu do período permitido. Confira o estado atual.",
 };
 const auditLabels: Record<string, string> = {
+  "pilot.approved": "Piloto aprovado",
+  "pilot.email": "Convite de ativação",
+  "user.recovery": "Recuperação de acesso",
   "user.name.updated": "Nome editado",
   "user.suspended": "Acesso suspenso",
   "user.resumed": "Acesso reativado",
@@ -104,7 +113,7 @@ export default async function PlatformAdminPage({
       where: userWhere, orderBy: [{ createdAt: "desc" }, { id: "asc" }],
       skip: (page - 1) * PAGE_SIZE, take: PAGE_SIZE,
       select: {
-        id: true, name: true, email: true, suspendedAt: true,
+        id: true, name: true, email: true, suspendedAt: true, emailVerified: true,
         workspaceMembers: {
           where: workspaceScope,
           orderBy: { createdAt: "asc" },
@@ -171,6 +180,9 @@ export default async function PlatformAdminPage({
     prisma.platformFeature.findMany({ include: { overrides: { where: { workspaceId: workspaceFilter } } } }),
     prisma.pilotApplication.findMany({
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      include: { user: { select: { ownedWorkspaces: {
+        select: { _count: { select: { instagramAccounts: true, automations: true, contacts: true } } },
+      } } } },
       skip: (pilotPage - 1) * PAGE_SIZE,
       take: PAGE_SIZE,
     }),
@@ -235,6 +247,7 @@ export default async function PlatformAdminPage({
         ))}
       </dl>
 
+      <ActivationSummary />
       <section id="inscricoes-piloto" className="panel scroll-mt-4 space-y-3 rounded-xl p-4 sm:p-6">
         <div>
           <h2 className="text-lg font-semibold">Inscrições do piloto</h2>
@@ -247,6 +260,18 @@ export default async function PlatformAdminPage({
                 <p className="font-medium">@{item.instagramUsername} · {pilotPlanLabel(item.requestedPlan)}</p>
                 <a className="text-accent hover:underline" href={`mailto:${item.email}`}>{item.email}</a>
               </div>
+              <div className="text-sm text-muted">
+                {item.activatedAt ? "Senha criada" : item.sentAt ? "Convite enviado" : item.approvedAt ? "Aprovado · envio pendente" : item.requestedPlan === "OPERACAO" ? "Lista de espera" : "Aguardando análise"}
+                {item.user?.ownedWorkspaces.map(({ _count }, index) => (
+                  <p key={index}>{_count.instagramAccounts} perfis · {_count.automations} campanhas locais · {_count.contacts} contatos</p>
+                ))}
+              </div>
+              {!item.activatedAt && (item.requestedPlan === "ESSENCIAL" || item.requestedPlan === "VENDAS") &&
+                <form action={approvePilot}>
+                  <input type="hidden" name="id" value={item.id} />
+                  <input type="hidden" name="plan" value={item.requestedPlan} />
+                  <button className={button}>{item.approvedAt ? "Reenviar convite" : "Aprovar e enviar acesso"}</button>
+                </form>}
               <time className="text-xs text-muted" dateTime={item.createdAt.toISOString()}>{dateLabel(item.createdAt)}</time>
             </li>
           ))}
@@ -299,7 +324,10 @@ export default async function PlatformAdminPage({
                     {!user.workspaceMembers.length && <p className="text-muted">Sem workspace</p>}
                   </td>
                   <td className="space-y-2 p-2">
-                    <p>{user.suspendedAt ? "Suspenso" : "Ativo"}</p>
+                    <p>{user.suspendedAt ? "Suspenso" : "Ativo"} · {user.emailVerified ? "E-mail verificado" : "Verificação pendente"}</p>
+                    {!user.suspendedAt && user.email && !hasPlatformAccess(user.id) &&
+                      <form action={sendUserRecovery}><input type="hidden" name="userId" value={user.id} />
+                        <button className={button}>Enviar link de senha</button></form>}
                     {hasPlatformAccess(user.id) ? <p className="text-muted">Admin da plataforma</p> : (
                       <form action={changePlatformUserStatus}>
                         <input type="hidden" name="userId" value={user.id} />

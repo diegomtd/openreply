@@ -1,7 +1,7 @@
 import { AuthError } from "next-auth";
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { signIn } from "@/lib/auth";
+import { auth, signIn } from "@/lib/auth";
 import { getCampaignTemplate } from "@/lib/templates/campaign-templates";
 
 export const metadata = {
@@ -13,6 +13,7 @@ export default async function LoginPage({
   searchParams,
 }: {
   searchParams: Promise<{
+    saved?: string;
     checkEmail?: string;
     callbackUrl?: string;
     template?: string;
@@ -22,22 +23,30 @@ export default async function LoginPage({
 }) {
   const params = await searchParams;
   const checkEmail = params.checkEmail === "1";
-  const usePassword = params.mode === "senha";
+  const usePassword = params.mode !== "link";
   const selectedTemplate = getCampaignTemplate(params.template);
   const templateCallbackUrl = selectedTemplate
     ? `/campaigns/new?template=${selectedTemplate.slug}`
     : null;
-  const callbackUrl = params.callbackUrl ?? templateCallbackUrl ?? "/dashboard";
+  const target = params.callbackUrl;
+  const callbackUrl = typeof target === "string" && /^\/(dashboard|settings|crm|inbox|invite|contacts|campaigns|admin|automations|logs|overview)([/?#]|$)/.test(target) && !target.includes("\\")
+    ? target : templateCallbackUrl ?? "/dashboard";
+  if ((await auth())?.user?.id) redirect(callbackUrl);
   const templateQuery = params.template
     ? `&template=${encodeURIComponent(params.template)}`
     : "";
 
   async function sendMagicLink(formData: FormData) {
     "use server";
-    await signIn("resend", {
-      email: String(formData.get("email") ?? ""),
-      redirectTo: callbackUrl,
-    });
+    try {
+      await signIn("resend", {
+        email: String(formData.get("email") ?? "").trim().toLowerCase(),
+        redirectTo: callbackUrl,
+      });
+    } catch (error) {
+      if (error instanceof AuthError) redirect("/login?mode=link&error=1");
+      throw error;
+    }
   }
 
   async function loginWithPassword(formData: FormData) {
@@ -75,11 +84,12 @@ export default async function LoginPage({
           <p className="text-muted text-sm leading-relaxed mt-2">
             {selectedTemplate
               ? `Entre para usar o modelo ${selectedTemplate.title}.`
-              : "Entre pelo e-mail e depois conecte sua conta profissional do Instagram."}
+              : "Entre para acompanhar as conversas do seu Instagram."}
           </p>
         </div>
 
         <div className="panel p-8">
+          {params.saved === "1" && <p role="status" className="mb-4 text-sm text-accent">Senha salva. Entre com a nova senha.</p>}
           {selectedTemplate && !checkEmail && (
             <div className="mb-5 border border-accent/20 bg-accent/10 p-4">
               <p className="text-xs font-semibold uppercase tracking-wide text-accent">
@@ -150,18 +160,14 @@ export default async function LoginPage({
                 </button>
               </form>
               <p className="mt-4 text-center text-xs text-muted">
-                Esqueceu a senha?{" "}
-                <Link
-                  href={`/login${params.template ? `?template=${encodeURIComponent(params.template)}` : ""}`}
-                  className="text-accent hover:underline"
-                >
-                  entre pelo link por e-mail
-                </Link>{" "}
-                e defina uma nova em Configurações.
+                <Link href="/senha" className="text-accent hover:underline">Esqueci minha senha</Link>
+                <span className="mx-2">·</span>
+                <Link href={`/login?mode=link${templateQuery}&callbackUrl=${encodeURIComponent(callbackUrl)}`} className="text-accent hover:underline">Entrar por e-mail</Link>
               </p>
             </>
           ) : (
             <>
+              {params.error && <p role="alert" className="mb-3 text-sm text-error">Não foi possível enviar o link. Confira seu acesso ou use a senha.</p>}
               <form action={sendMagicLink} className="space-y-5">
                 <div className="space-y-2">
                   <label
@@ -185,13 +191,13 @@ export default async function LoginPage({
                   type="submit"
                   className="w-full inline-flex items-center justify-center gap-2 rounded bg-accent px-6 py-3.5 text-sm font-semibold text-on-accent transition-all"
                 >
-                  Me manda o link de acesso
+                  Receber link de acesso
                 </button>
               </form>
               <p className="mt-4 text-center text-xs text-muted">
                 Tem e-mail e senha?{" "}
                 <Link
-                  href={`/login?mode=senha${templateQuery}`}
+                  href={`/login?mode=senha${templateQuery}&callbackUrl=${encodeURIComponent(callbackUrl)}`}
                   className="text-accent hover:underline"
                 >
                   entre por aqui
@@ -200,6 +206,7 @@ export default async function LoginPage({
             </>
           )}
         </div>
+        <p className="mt-5 text-center text-sm text-muted">Primeiro acesso? <Link className="text-accent" href="/#piloto">Escolha seu plano</Link></p>
       </div>
     </div>
   );

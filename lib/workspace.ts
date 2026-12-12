@@ -79,12 +79,13 @@ export async function ensureWorkspaceForUser(
     return existingMembership.workspace;
   }
 
-  const workspaceName = email ? `${email.split("@")[0]}'s workspace` : "My workspace";
+  const workspaceName = email ? "Equipe de " + email.split("@")[0] : "Minha equipe";
 
   return prisma.workspace.create({
     data: {
       name: workspaceName,
       ownerId: userId,
+      commercialPlan: "ESSENCIAL",
       members: {
         create: {
           userId,

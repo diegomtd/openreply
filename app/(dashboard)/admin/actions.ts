@@ -1,5 +1,6 @@
 "use server";
 
+import { issuePasswordLink, accessOrigin } from "@/lib/auth/activation";
 import { revalidatePath } from "next/cache";
 import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
@@ -227,4 +228,50 @@ export async function changePlatformWorkspacePlan(form: FormData) {
     return true;
   });
   finish(changed ? "saved" : "changed", "workspaces");
+}
+
+export async function approvePilot(form: FormData) {
+  const actorUserId = await requireOperator();
+  if (!accessOrigin()) finish("mailOffline", "inscricoes-piloto");
+  const id = String(form.get("id") ?? "");
+  const plan = z.enum(instagramPlanIds).safeParse(form.get("plan"));
+  if (!id || !plan.success) finish("invalid", "inscricoes-piloto");
+  const approved = await prisma.$transaction(async (tx) => {
+    const item = await tx.pilotApplication.findUnique({ where: { id } });
+    if (!item || item.requestedPlan !== plan.data || item.activatedAt) return null;
+    if (item.userId) {
+      const owner = await tx.user.findFirst({ where: { id: item.userId, email: item.email, suspendedAt: null } });
+      return owner && !owner.passwordHash ? item.email : null;
+    }
+    if (await tx.user.findUnique({ where: { email: item.email } })) return null;
+    const claim = await tx.pilotApplication.updateMany({
+      where: { id, approvedAt: null, requestedPlan: plan.data },
+      data: { approvedAt: new Date() },
+    });
+    if (!claim.count) return null;
+    const user = await tx.user.create({ data: { email: item.email } });
+    const workspace = await tx.workspace.create({
+      data: { ownerId: user.id, name: "@" + item.instagramUsername, commercialPlan: plan.data,
+        members: { create: { userId: user.id, role: "OWNER" } } },
+    });
+    await tx.pilotApplication.update({ where: { id }, data: { userId: user.id } });
+    await auditPlatformAction(tx, { actorUserId, subjectId: user.id, workspaceId: workspace.id,
+      action: "pilot.approved", detail: pilotPlanLabel(plan.data) });
+    return item.email;
+  }).catch(() => null);
+  if (!approved) finish("exists", "inscricoes-piloto");
+  const status = await issuePasswordLink(approved).catch(() => "unavailable");
+  await auditPlatformAction(prisma, { actorUserId, subjectId: id, action: "pilot.email", detail: status });
+  finish(status, "inscricoes-piloto");
+}
+
+export async function sendUserRecovery(form: FormData) {
+  const actorUserId = await requireOperator();
+  const id = String(form.get("userId") ?? "");
+  if (!id || hasPlatformAccess(id)) finish("protected", "usuarios");
+  const user = await prisma.user.findFirst({ where: { id, suspendedAt: null }, select: { email: true } });
+  if (!user?.email) finish("changed", "usuarios");
+  const status = await issuePasswordLink(user.email).catch(() => "unavailable");
+  await auditPlatformAction(prisma, { actorUserId, subjectId: id, action: "user.recovery", detail: status });
+  finish(status, "usuarios");
 }

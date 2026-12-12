@@ -24,6 +24,8 @@ model User {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
+  passwordLink PasswordLink?
+  pilotApplication PilotApplication?
   offerActivity    PlatformOfferActivity[]
   accounts         Account[]
   sessions         Session[]
@@ -504,6 +506,7 @@ model Contact {
   /// O índice do Envio ativo: a audiência é sempre "deste workspace, dentro da
   /// janela, não silenciado".
   @@index([workspaceId, optedOut, lastInboundAt])
+  @@index([workspaceId, instagramAccountId, lastInboundMessageAt])
   @@index([sourceAutomationId])
   @@index([workspaceId, crmStage, updatedAt])
 }
@@ -907,8 +910,22 @@ model PilotApplication {
   email             String
   instagramUsername String
   requestedPlan     String?
+  userId            String? @unique
+  user              User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+  approvedAt        DateTime?
+  sentAt            DateTime?
+  activatedAt       DateTime?
   createdAt         DateTime @default(now())
 
   @@unique([email, instagramUsername])
   @@index([createdAt, id])
+}
+
+model PasswordLink {
+  userId      String @id
+  user        User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  digest      String @unique
+  authVersion Int
+  expiresAt   DateTime
+  @@index([expiresAt])
 }
