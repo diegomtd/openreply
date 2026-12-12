@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useEffect, useRef } from "react";
 import { pilotPlans } from "@/lib/billing/plans";
 import { submitPilotApplication } from "./pilot-actions";
 import styles from "./landing.module.css";
@@ -8,11 +8,25 @@ import styles from "./landing.module.css";
 const messages = {
   invalid: "Confira o e-mail e o nome de usuário do Instagram.",
   unavailable: "O envio está indisponível agora. Tente novamente em instantes.",
-  received: "Inscrição recebida. A equipe vai falar com você pelo e-mail informado.",
+  received: "Inscrição recebida. Acompanhe seu e-mail para as próximas etapas.",
 };
 
 export function PilotSignup() {
   const [state, action, pending] = useActionState(submitPilotApplication, null);
+  const selection = useRef<HTMLSelectElement>(null);
+  useEffect(() => {
+    function choose() {
+      const plan = pilotPlans.find(item => "#inscricao-" + item.id === window.location.hash);
+      if (!plan || !selection.current) return;
+      selection.current.value = plan.id;
+      selection.current.focus({ preventScroll: true });
+      document.getElementById("inscricao")?.scrollIntoView({ block: "center" });
+      window.history.replaceState(null, "", "#inscricao");
+    }
+    choose();
+    window.addEventListener("hashchange", choose);
+    return () => window.removeEventListener("hashchange", choose);
+  }, []);
   const received = state?.status === "received";
 
   return (
@@ -21,7 +35,7 @@ export function PilotSignup() {
         <form action={action} aria-label="Inscrição no piloto">
           <label>
             Plano de interesse
-            <select name="requestedPlan" defaultValue={state?.requestedPlan ?? "ESSENCIAL"} required>
+            <select ref={selection} name="requestedPlan" defaultValue={state?.requestedPlan ?? "ESSENCIAL"} required>
               {pilotPlans.map((plan) => (
                 <option key={plan.id} value={plan.id}>
                   {plan.name}{plan.comingSoon ? " · lista de interesse" : ""}

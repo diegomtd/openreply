@@ -51,7 +51,7 @@ interface DashboardStats {
   clicksThisMonth: number;
   totalClicks: number;
   ctrThisMonth: number;
-  instagramAccounts: AccountOption[];
+  instagramAccounts: (AccountOption & { easyConnection?: { id: string } | null })[];
   selectedInstagramAccountId: string | null;
   topKeywords: { keyword: string; count: number }[];
   dailyDMs: { date: string; count: number }[];
@@ -122,7 +122,7 @@ export default function DashboardPage() {
             : "Escolha um Reel, defina uma palavra e simule o comentário antes de ativar. Pela Easy, crie a campanha nas configurações."}</p>
           <div className="flex flex-wrap gap-4 text-sm text-accent">
             <Link href="/settings">{!connectedCount ? "Conectar meu perfil" : "Configurar campanha pela Easy"}</Link>
-            {connectedCount > 0 && <Link href="/campaigns/new">Campanha pela Meta direta</Link>}
+            {stats.instagramAccounts.some((account) => !account.easyConnection) && <Link href="/campaigns/new">Campanha pela Meta direta</Link>}
             <Link href="/crm">Ver oportunidades</Link>
           </div>
         </section>

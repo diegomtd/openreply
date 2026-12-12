@@ -423,3 +423,9 @@
 @media (max-width: 680px) {
   .planGrid { grid-template-columns: minmax(0, 1fr); }
 }
+
+.offerCard { display: flex; flex-direction: column; }
+.offerCard[data-plan="VENDAS"] { border: 2px solid var(--green); background: #eff6e6; }
+.site .pickPlan { display: block; margin-top: auto; text-align:center; padding: 12px 8px; border-radius: 12px; font-weight: 700; color: var(--green); border: 1px solid var(--green); }
+.site .offerCard[data-plan="VENDAS"] .pickPlan, .site .pickPlan:hover { color: white; background: var(--green); }
+.footer { flex-wrap: wrap; gap: 12px; }

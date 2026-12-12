@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withProfileSlot } from "@/lib/billing/profile-limit";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db/client";
 import { getBaseUrl } from "@/lib/env";
@@ -69,6 +70,23 @@ export async function GET(request: NextRequest) {
     const encryptedToken = encryptToken(longLivedToken);
     const tokenExpiresAt = new Date(Date.now() + expiresIn * 1000);
 
+    const data = {
+      username: userInfo.username, name: userInfo.name, accessToken: encryptedToken,
+      tokenExpiresAt, webhookSubscribed: false, tokenInvalidAt: null, tokenInvalidReason: null,
+    };
+    const allowed = await withProfileSlot(state.workspaceId, instagramId, async (tx) => {
+      await tx.instagramAccount.createMany({
+        data: [{ ...data, workspaceId: state.workspaceId, instagramId }],
+        skipDuplicates: true,
+      });
+    });
+    if (!allowed) return NextResponse.redirect(baseUrl + "/settings?instagram=profile_limit");
+    const updated = await prisma.instagramAccount.updateMany({
+      where: { instagramId, workspaceId: state.workspaceId, accessToken: { not: "" } },
+      data,
+    });
+    if (!updated.count) return NextResponse.redirect(baseUrl + "/settings?instagram=already_connected");
+
     let webhookSubscribed = false;
     try {
       const subscription = await subscribeInstagramAccountToWebhooks(
@@ -83,19 +101,12 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const data = {
-      username: userInfo.username, name: userInfo.name, accessToken: encryptedToken,
-      tokenExpiresAt, webhookSubscribed, tokenInvalidAt: null, tokenInvalidReason: null,
-    };
-    await prisma.instagramAccount.createMany({
-      data: [{ ...data, workspaceId: state.workspaceId, instagramId }],
-      skipDuplicates: true,
-    });
-    const updated = await prisma.instagramAccount.updateMany({
-      where: { instagramId, workspaceId: state.workspaceId, accessToken: { not: "" } },
-      data,
-    });
-    if (!updated.count) return NextResponse.redirect(baseUrl + "/settings?instagram=already_connected");
+    if (webhookSubscribed) {
+      await prisma.instagramAccount.updateMany({
+        where: { instagramId, workspaceId: state.workspaceId, accessToken: encryptedToken },
+        data: { webhookSubscribed: true },
+      });
+    }
 
     // Volta para Configurações, não para o Início: é onde a lista de contas
     // conectadas vive, e onde a pessoa vai olhar pra conferir que funcionou.

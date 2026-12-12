@@ -1,3 +1,4 @@
+import { withProfileSlot } from "@/lib/billing/profile-limit";
 import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/db/client";
 import { encryptToken } from "@/lib/meta/oauth";
@@ -67,17 +68,21 @@ export async function completeEasyOnboarding(
   }
 
   if (!existing) {
-    await prisma.instagramAccount.create({
+    const allowed = await withProfileSlot(input.workspaceId, channel.external_id, async (tx) => {
+      await tx.instagramAccount.create({
       data: {
         workspaceId: input.workspaceId, instagramId: channel.external_id,
         username: channel.username, accessToken: "",
         easyConnection: { create: { id: channel.id } },
       },
       select: { id: true },
+      });
     }).catch((error: unknown) => {
       // Another callback can finish creating the same channel while this one runs.
       if (!(error && typeof error === "object" && "code" in error && error.code === "P2002")) throw error;
+      return true;
     });
+    if (!allowed) return "account_conflict";
   }
 
   const stored = await prisma.easyInstagramChannel.findFirst({

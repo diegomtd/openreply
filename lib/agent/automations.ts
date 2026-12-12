@@ -187,6 +187,9 @@ export async function createAutomation(account: InstagramAccount, body: unknown)
   const parsed = createBody.safeParse(body);
   if (!parsed.success) return fail(400, parsed.error.issues.map((i) => i.message).join(" "));
   const d = parsed.data;
+  if (d.steps.length && (await prisma.workspace.findUnique({
+    where: { id: account.workspaceId }, select: { commercialPlan: true },
+  }))?.commercialPlan === "ESSENCIAL") return fail(403, "Retornos automáticos exigem o plano Vendas.");
   const postId = d.pendingNextReel ? null : d.postId ?? null;
 
   const active = await prisma.automation.findMany({
@@ -337,6 +340,9 @@ export async function updateAutomationFunnel(
   const current = await prisma.automation.findFirst({ where, select: funnelFields });
   if (!current) return fail(404, "Campanha não encontrada.");
   const { steps, ...config } = parsed.data;
+  if (steps?.length && (await prisma.workspace.findUnique({
+    where: { id: account.workspaceId }, select: { commercialPlan: true },
+  }))?.commercialPlan === "ESSENCIAL") return fail(403, "Retornos automáticos exigem o plano Vendas.");
   const updated = { ...current, ...config };
   if (config.liveCommentTriggerEnabled === false && !updated.postId && !updated.pendingNextReel &&
       !updated.matchAnyPost && !updated.dmTriggerEnabled && !updated.storyReplyTriggerEnabled && !updated.storyMentionTriggerEnabled) {

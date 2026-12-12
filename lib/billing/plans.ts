@@ -20,7 +20,7 @@ export const pilotPlans = [
     monthlyPrice: 69,
     description: "Para quem já recebe pedidos de preço ou catálogo pelo Instagram.",
     features: [
-      "Comentários e palavras-chave que abrem conversas no Direct",
+      "1 Instagram profissional com gatilhos de comentário e Direct",
       "CRM com origem da conversa e tarefas de retorno",
       "Criação guiada de campanhas com o ChatGPT",
     ],
@@ -45,8 +45,8 @@ export const pilotPlans = [
     description: "Lista de interesse para quem quer reunir Instagram e WhatsApp no CRM.",
     features: [
       "Recursos do plano Vendas",
-      "Conexão futura pela API oficial do WhatsApp Business",
-      "Mesmo número elegível no WhatsApp Business do celular e no CRM",
+      "1 Instagram e 1 número de WhatsApp Business na futura integração",
+      "Coexistência prevista para números elegíveis no app e no CRM",
     ],
     comingSoon: true,
   },

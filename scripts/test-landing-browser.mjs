@@ -119,6 +119,8 @@ try {
     for (const name of ["Essencial", "Vendas", "Operação"]) {
       await page.getByRole("heading", { name, exact: true }).waitFor();
     }
+    await page.getByRole("link", { name: "Escolher Vendas" }).click();
+    await page.waitForFunction(() => document.querySelector("select[name=requestedPlan]")?.value === "VENDAS");
     const pilot = page.getByRole("form", { name: "Inscrição no piloto" });
     await pilot.getByLabel("Plano de interesse").selectOption(width === 390 ? "ESSENCIAL" : "VENDAS");
     const email = pilot.getByLabel("E-mail para contato");
@@ -143,7 +145,7 @@ try {
   const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
   try {
     const { rows } = await pool.query(
-      'SELECT "email", "instagramUsername", "requestedPlan" FROM "PilotApplication"',
+      'SELECT "email", "instagramUsername", "requestedPlan" FROM "PilotApplication" WHERE "email" = $1 AND "instagramUsername" = $2', [pilotEmail, pilotUsername],
     );
     assert.deepEqual(rows, [{ email: pilotEmail, instagramUsername: pilotUsername, requestedPlan: "VENDAS" }]);
     console.log("Inscrição no piloto persistida, normalizada e sem duplicidade após três envios.");

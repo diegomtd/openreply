@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { mockPrisma } = vi.hoisted(() => ({
   mockPrisma: {
+    workspace: { findUnique: vi.fn().mockResolvedValue({ commercialPlan: "VENDAS" }) },
     instagramAccount: { findFirst: vi.fn(), findMany: vi.fn() },
     automation: { findMany: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn() },
     dmLog: { groupBy: vi.fn() },

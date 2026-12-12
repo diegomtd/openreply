@@ -5,7 +5,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Anzol — Automação de comentário para DM no Instagram",
   description:
-    "Alternativa ao ManyChat, gratuita e no seu próprio servidor. Envia um DM automático quando alguém comenta uma palavra-chave no seu post ou reel, pela API oficial da Meta.",
+    "Organize pedidos de orçamento, responda comentários no Direct e acompanhe cada oportunidade do Instagram com sua equipe.",
   keywords: [
     "automação instagram",
     "comentário para dm",
@@ -24,7 +24,7 @@ export default function RootLayout({
     <html lang="pt-BR" className="h-full dark">
       <body className="min-h-full bg-background text-foreground font-sans antialiased">
         {children}
-        <Analytics />
+        {process.env.ANZOL_ANALYTICS === "1" && <Analytics />}
       </body>
     </html>
   );

@@ -17,7 +17,7 @@ export const manychatAlternativePage: SeoPageConfig = {
     "Built around Instagram comments, posts, reels, and private replies.",
     "Official Meta API flow with no scraping or password sharing.",
     "Campaign templates, tracked links, and shareable client reports.",
-    "Open-source core with hosted SaaS for agencies that want managed reliability.",
+    "One shared inbox and a sales pipeline for Instagram teams.",
   ],
   sections: [
     {

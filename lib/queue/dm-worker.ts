@@ -1149,6 +1149,7 @@ async function processFollowUp(job: Job<ProcessFollowUpJob>): Promise<void> {
     where: { id: automationId, isActive: true },
     include: {
       instagramAccount: true,
+      workspace: { select: { commercialPlan: true } },
       steps: {
         where: { order: stepOrder, ...(job.data.stepId ? { id: job.data.stepId } : {}) },
         take: 1,
@@ -1160,6 +1161,7 @@ async function processFollowUp(job: Job<ProcessFollowUpJob>): Promise<void> {
     },
   });
 
+  if (automation?.workspace?.commercialPlan === "ESSENCIAL") return;
   const current = automation?.steps[0];
   const step = current ? pickVariantStep(current, job.data.experiment) : null;
 

@@ -178,7 +178,7 @@ export async function updateCrm(workspaceId: string, action: z.infer<typeof crmA
         where,
         select: {
           crmStage: true, crmPaused: true, optedOut: true, lastInboundAt: true, lastInboundMessageAt: true,
-          instagramAccount: { select: { tokenInvalidAt: true, easyConnection: { select: { id: true } } } },
+          instagramAccount: { select: { workspace: { select: { commercialPlan: true } }, tokenInvalidAt: true, easyConnection: { select: { id: true } } } },
         },
       });
       if (!contact) return { status: 404, error: "Contato não encontrado." };
@@ -246,6 +246,7 @@ export async function updateCrm(workspaceId: string, action: z.infer<typeof crmA
       if (!(dueAt > now)) return { status: 400, error: "Escolha um horário futuro." };
 
       if (action.automatic) {
+        if (contact.instagramAccount.workspace.commercialPlan === "ESSENCIAL") return conflict("O plano Essencial inclui tarefas. Para automatizar o retorno, use o Vendas.");
         if (contact.instagramAccount.easyConnection) {
           return conflict("Agende uma tarefa de retorno para perfis EasyCoexistence. Os retornos automáticos são configurados no fluxo do provedor.");
         }
